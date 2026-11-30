@@ -130,7 +130,7 @@ fn start_container(container: &str, mount: &str) {
             "127.0.0.1::4222",
             "--volume",
             mount,
-            "nats@sha256:d4ac35882ac65aff236cd65b9d3fa4d24332c681e1a85f94eedccd3cdd65b1da",
+            "nats@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a",
             "-c",
             "/etc/nats-fixture/nats.conf",
         ])
