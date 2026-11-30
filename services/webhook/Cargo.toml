@@ -42,6 +42,7 @@ uuid.workspace    = true
 
 [dev-dependencies]
 async-nats.workspace = true
+hex.workspace = true
 metrics-exporter-prometheus.workspace = true
 nkeys = "0.4.5"
 ratatoskr-telegram-persistence = { workspace = true, features = ["test-support"] }

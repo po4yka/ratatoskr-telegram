@@ -314,7 +314,7 @@ async fn insert_notification_job(
     now: i64,
 ) -> Result<Uuid, PersistenceError> {
     let payload = notification.payload.canonical()?;
-    let content_hash = format!("{:x}", Sha256::digest(payload.as_bytes()));
+    let content_hash = hex::encode(Sha256::digest(payload.as_bytes()));
     let id = Uuid::now_v7();
     sqlx::query(
         "insert into telegram.outbound_jobs

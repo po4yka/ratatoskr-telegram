@@ -55,13 +55,12 @@ async fn create_database() -> (String, String) {
         .connect(&admin)
         .await
         .expect("the test database server must be reachable");
-    pool.execute(
-        format!(
-            r#"create database "{name}" template template0
-               locale_provider icu icu_locale 'und-x-icu' encoding 'UTF8'"#
-        )
-        .as_str(),
-    )
+    // `name` is generated from a UUID above, so it cannot carry an injection; PostgreSQL has no
+    // bind parameters for an identifier in DDL. That is the proof `AssertSqlSafe` asserts.
+    pool.execute(sqlx::AssertSqlSafe(format!(
+        r#"create database "{name}" template template0
+           locale_provider icu icu_locale 'und-x-icu' encoding 'UTF8'"#
+    )))
     .await
     .expect("a fresh database must be creatable");
     pool.close().await;
@@ -80,9 +79,12 @@ async fn drop_database(name: &str) {
         .connect(&admin_url())
         .await
         .expect("the test database server must stay reachable");
-    pool.execute(format!(r#"drop database if exists "{name}" with (force)"#).as_str())
-        .await
-        .expect("cleanup must succeed");
+    // `name` is the UUID-derived name `create_database` generated.
+    pool.execute(sqlx::AssertSqlSafe(format!(
+        r#"drop database if exists "{name}" with (force)"#
+    )))
+    .await
+    .expect("cleanup must succeed");
     pool.close().await;
 }
 

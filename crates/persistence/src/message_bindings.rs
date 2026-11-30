@@ -60,9 +60,17 @@ pub(crate) type BindingRow = (
 /// The projection columns of one binding, keyed by its (operation, chat) pair. The timestamps are
 /// read out as epoch seconds to match the caller-supplied form writes take. Shared with the
 /// projection accept step, which reads bindings inside its own transaction.
-pub(crate) const BINDING_COLUMNS: &str = "id, bot_id, operation_id, chat_id, message_id, \
-     last_rendered_revision, extract(epoch from last_rendered_at)::bigint, \
-     extract(epoch from last_event_at)::bigint, terminal";
+///
+/// A macro rather than a `const`, so a query can `concat!` it into a `&'static str`: sqlx 0.9 takes
+/// only static text (`SqlSafeStr`), and a `format!`ed `String` no longer qualifies.
+macro_rules! binding_columns {
+    () => {
+        "id, bot_id, operation_id, chat_id, message_id, \
+         last_rendered_revision, extract(epoch from last_rendered_at)::bigint, \
+         extract(epoch from last_event_at)::bigint, terminal"
+    };
+}
+pub(crate) use binding_columns;
 
 impl Database {
     /// Return the binding for `(operation_id, chat_id)`, creating it empty when absent.
@@ -97,9 +105,10 @@ impl Database {
         .await
         .map_err(PersistenceError::Query)?;
 
-        let row: BindingRow = sqlx::query_as(&format!(
-            "select {BINDING_COLUMNS}
-             from telegram.message_bindings
+        let row: BindingRow = sqlx::query_as(concat!(
+            "select ",
+            binding_columns!(),
+            " from telegram.message_bindings
              where operation_id = $1 and chat_id = $2"
         ))
         .bind(operation_id)
@@ -199,9 +208,10 @@ impl Database {
         operation_id: Uuid,
         chat_id: i64,
     ) -> Result<Option<MessageBindingRecord>, PersistenceError> {
-        let row: Option<BindingRow> = sqlx::query_as(&format!(
-            "select {BINDING_COLUMNS}
-             from telegram.message_bindings
+        let row: Option<BindingRow> = sqlx::query_as(concat!(
+            "select ",
+            binding_columns!(),
+            " from telegram.message_bindings
              where operation_id = $1 and chat_id = $2"
         ))
         .bind(operation_id)

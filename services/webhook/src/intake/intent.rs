@@ -348,7 +348,7 @@ mod tests {
         input.extend_from_slice(&serde_json::to_vec(&body).expect("the body serialises"));
         assert_eq!(
             submission.idempotency_key,
-            format!("{:x}", Sha256::digest(&input)),
+            hex::encode(Sha256::digest(&input)),
             "the key is sha256 over the versioned sender, path and body bytes"
         );
     }

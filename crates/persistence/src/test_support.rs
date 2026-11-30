@@ -64,20 +64,17 @@ impl TestDatabase {
             .await
             .map_err(PersistenceError::Connect)?;
         // The name is generated from a UUID, so it cannot carry an injection; PostgreSQL has no
-        // bind parameters for an identifier in DDL.
+        // bind parameters for an identifier in DDL. That is the proof `AssertSqlSafe` asserts.
         //
         // The locale is stated rather than inherited. A bare `create database` copies template1,
         // whose collation is a property of the cluster somebody happened to start — ICU under
         // `compose.yaml` and CI, the runner's glibc otherwise. Two collations across the two places
         // that check each other is how a text index sorts one way where it is built and another
         // where it is read.
-        pool.execute(
-            format!(
-                r#"create database "{name}" template template0
-                   locale_provider icu icu_locale 'und-x-icu' encoding 'UTF8'"#
-            )
-            .as_str(),
-        )
+        pool.execute(sqlx::AssertSqlSafe(format!(
+            r#"create database "{name}" template template0
+               locale_provider icu icu_locale 'und-x-icu' encoding 'UTF8'"#
+        )))
         .await
         .map_err(PersistenceError::Query)?;
         pool.close().await;
@@ -133,9 +130,13 @@ impl TestDatabase {
             .connect(&admin_url())
             .await
             .map_err(PersistenceError::Connect)?;
-        pool.execute(format!(r#"drop database if exists "{}" with (force)"#, self.name).as_str())
-            .await
-            .map_err(PersistenceError::Query)?;
+        // `self.name` is the UUID-derived name `create` generated; see the comment there.
+        pool.execute(sqlx::AssertSqlSafe(format!(
+            r#"drop database if exists "{}" with (force)"#,
+            self.name
+        )))
+        .await
+        .map_err(PersistenceError::Query)?;
         pool.close().await;
         Ok(())
     }

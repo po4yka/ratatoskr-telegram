@@ -48,7 +48,7 @@ async fn pdf_document_within_limits_stores_and_submits_a_blob_capture() {
         .lock()
         .expect("attachment lock")
         .clone();
-    let digest = format!("{:x}", Sha256::digest(&attachment));
+    let digest = hex::encode(Sha256::digest(&attachment));
     let body = state
         .last_capture_body
         .lock()

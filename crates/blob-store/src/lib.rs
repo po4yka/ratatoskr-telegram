@@ -154,7 +154,7 @@ impl BlobStore {
         }
         drop(file);
 
-        let hex = format!("{:x}", hasher.finalize());
+        let hex = hex::encode(hasher.finalize());
         let Some(final_path) = self.content_path(&hex) else {
             return Err(BlobStoreError::Mismatch("digest hex has no split point"));
         };
@@ -233,7 +233,7 @@ impl BlobStore {
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != blob.length_bytes {
             return Err(BlobStoreError::Mismatch("content length disagrees"));
         }
-        if format!("{:x}", sha2::Sha256::digest(&bytes)) != hex {
+        if hex::encode(sha2::Sha256::digest(&bytes)) != hex {
             return Err(BlobStoreError::Mismatch("content digest disagrees"));
         }
         Ok(())
@@ -255,7 +255,7 @@ mod store_tests {
     const SAMPLE: &[u8] = b"ratatoskr telegram blob-store sample payload\n";
 
     fn sample_hex() -> String {
-        format!("{:x}", Sha256::digest(SAMPLE))
+        hex::encode(Sha256::digest(SAMPLE))
     }
 
     fn sample_source() -> std::io::Cursor<&'static [u8]> {

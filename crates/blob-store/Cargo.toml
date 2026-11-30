@@ -12,6 +12,7 @@ repository.workspace   = true
 ratatoskr-identifiers.workspace = true
 # SHA-256 is the fleet's only digest algorithm (`DigestHex` is fixed at sixty-four hex chars).
 sha2.workspace        = true
+hex.workspace         = true
 uuid.workspace        = true
 serde.workspace       = true
 serde_json.workspace  = true

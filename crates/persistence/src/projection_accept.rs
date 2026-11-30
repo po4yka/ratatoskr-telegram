@@ -19,7 +19,7 @@
 use sqlx::types::Uuid;
 
 use crate::message_bindings::{
-    BINDING_COLUMNS, BindingRow, MessageBindingRecord, binding_from_row,
+    BindingRow, MessageBindingRecord, binding_columns, binding_from_row,
 };
 use crate::{Database, PersistenceError};
 
@@ -171,9 +171,10 @@ async fn lock_binding(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     operation_id: Uuid,
 ) -> Result<Option<MessageBindingRecord>, PersistenceError> {
-    let row: Option<BindingRow> = sqlx::query_as(&format!(
-        "select {BINDING_COLUMNS}
-         from telegram.message_bindings
+    let row: Option<BindingRow> = sqlx::query_as(concat!(
+        "select ",
+        binding_columns!(),
+        " from telegram.message_bindings
          where operation_id = $1
          order by chat_id
          limit 1

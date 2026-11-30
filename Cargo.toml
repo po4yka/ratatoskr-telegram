@@ -45,7 +45,7 @@ ratatoskr-notification-contracts = { git = "https://github.com/po4yka/ratatoskr-
 # `default-features = false` drops `native-tls`; `rustls` matches the fleet's TLS posture.
 teloxide = { version = "0.17.0", default-features = false, features = ["rustls"] }
 # Pinned to the same major teloxide-core builds against, so the two share one connection stack.
-reqwest = { version = "0.12.7", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls"] }
 
 # Constant-time secret comparison for the webhook admission gate.
 subtle = { version = "2.6.1", default-features = false }
@@ -53,43 +53,47 @@ subtle = { version = "2.6.1", default-features = false }
 # ---- persistence ----
 # No `migrate` feature: the schema is one file, `include_str!`d into the binary by
 # `ratatoskr-telegram-persistence`, so a deployment cannot drift from its schema and there is no
-# ledger to record.
-    sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "uuid"] }
+# ledger to record. `json` maps `serde_json::Value` to `jsonb`; sqlx 0.9 no longer enables it
+# through `postgres`.
+    sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "uuid", "json"] }
 
 # ---- async runtime and HTTP ----
-tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "signal", "net", "time", "sync"] }
-async-nats = { version = "0.50.0", default-features = false, features = ["ring", "jetstream", "nkeys"] }
-futures-util = { version = "0.3.31", default-features = false, features = ["std"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "net", "time", "sync"] }
+async-nats = { version = "0.53.0", default-features = false, features = ["ring", "jetstream", "nkeys"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 axum  = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "tracing"] }
 http  = "1.5.0"
 
 # ---- configuration ----
 figment = { version = "0.10.19", features = ["env"] }
 secrecy = { version = "0.10.3", features = ["serde"] }
-url     = { version = "2.5.8", features = ["serde"] }
+url     = { version = "2.5.9", features = ["serde"] }
 
 # ---- telemetry ----
 tracing            = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry", "env-filter", "fmt", "json", "ansi"] }
-tracing-opentelemetry = "0.33.0"
-opentelemetry         = "0.32.0"
-opentelemetry_sdk     = { version = "0.32.1", features = ["rt-tokio", "trace"] }
+tracing-opentelemetry = "0.34.0"
+opentelemetry         = "0.33.1"
+opentelemetry_sdk     = { version = "0.33.1", features = ["rt-tokio", "trace"] }
 # The three `tls-*` features are load-bearing, not defensive: without a TLS feature the exporter
 # REFUSES to build for an `https://` endpoint, so a configured collector would exit the process at
 # startup. `tls-ring` is the crypto provider; the two root sets are the trust anchors.
-opentelemetry-otlp          = { version = "0.32.0", default-features = false, features = ["grpc-tonic", "trace", "tls-ring", "tls-roots", "tls-webpki-roots"] }
+opentelemetry-otlp          = { version = "0.33.1", default-features = false, features = ["grpc-tonic", "trace", "tls-ring", "tls-roots", "tls-webpki-roots"] }
 metrics                     = "0.24.6"
 metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
 
 # ---- serialization and errors ----
 serde      = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
-thiserror  = "2.0.20"
+thiserror  = "2.0.21"
 
 # ---- hashing ----
 # sha256 for outbound-job content hashes (identical-render no-op detection); pure-Rust, the
 # ecosystem-standard implementation, added for the dispatcher's projection accept step.
-sha2 = "0.10.9"
+sha2 = "0.11.2"
+# Lowercase hex of a sha256 digest. sha2 0.11 returns a `hybrid_array::Array`, which does not
+# implement `LowerHex`, so `format!("{:x}", ...)` no longer compiles.
+hex  = "0.4.3"
 
 # ---- platform assertions ----
 # Ed25519 signing for the short-lived identity assertions this service issues to Platform
@@ -97,21 +101,21 @@ sha2 = "0.10.9"
 # verification side lives in Platform under `ring`. `base64` provides the URL_SAFE_NO_PAD
 # alphabet the compact token form uses; Platform's verifier shares the engine choice.
 # `jiff` matches Platform's timestamp type so claim instants serialize identically.
-ed25519-dalek = { version = "2.2.0", default-features = false, features = ["fast", "zeroize"] }
-base64        = "0.22.1"
-getrandom     = "0.3.4"      # the OS random bytes of a freshly generated assertion seed
-jiff          = { version = "0.2.15", default-features = false, features = ["std", "serde"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
+base64        = "0.23.1"
+getrandom     = "0.4.3"      # the OS random bytes of a freshly generated assertion seed
+jiff          = { version = "1.0.3", default-features = false, features = ["std", "serde"] }
 
 # ---- identifiers ----
 # `uuid` v7 because ratatoskr-contracts mints v7 and the database stores the same bytes.
 # `serde` because Platform wire shapes carry identifiers as JSON values the platform-api
 # boundary deserializes directly.
-uuid = { version = "1.18.1", features = ["v4", "v7", "serde"] }
+uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
 
 # ---- dev only ----
 tower         = "0.5.3"
 http-body-util = "0.1.5"   # also a regular dependency of the webhook intake's capped body reader
-tempfile      = "3.20.0"   # per-test blob-store roots; never a regular dependency
+tempfile      = "3.27.0"   # per-test blob-store roots; never a regular dependency
 
 [workspace.lints.rust]
 unsafe_code                   = "forbid"

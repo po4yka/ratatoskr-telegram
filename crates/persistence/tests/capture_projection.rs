@@ -45,7 +45,7 @@ fn acknowledgement(operation_id: uuid::Uuid) -> NewOutboundJob {
         chat_id: OWNER,
         kind: OutboundJobKind::SendMessage,
         payload,
-        content_hash: format!("{:x}", Sha256::digest(canonical.as_bytes())),
+        content_hash: hex::encode(Sha256::digest(canonical.as_bytes())),
         operation_id: Some(operation_id),
         revision: None,
         correlation_id: Some(format!("operation:{operation_id}")),

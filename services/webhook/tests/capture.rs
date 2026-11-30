@@ -701,7 +701,7 @@ async fn a_forwarded_pdf_sends_only_the_forward_member_as_origin() {
         .lock()
         .expect("attachment lock")
         .clone();
-    let digest = format!("{:x}", Sha256::digest(&attachment));
+    let digest = hex::encode(Sha256::digest(&attachment));
     let body = state
         .last_capture_body
         .lock()
