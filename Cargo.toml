@@ -90,7 +90,7 @@ thiserror  = "2.0.21"
 # ---- hashing ----
 # sha256 for outbound-job content hashes (identical-render no-op detection); pure-Rust, the
 # ecosystem-standard implementation, added for the dispatcher's projection accept step.
-sha2 = "0.11.2"
+sha2 = "0.11.3"
 # Lowercase hex of a sha256 digest. sha2 0.11 returns a `hybrid_array::Array`, which does not
 # implement `LowerHex`, so `format!("{:x}", ...)` no longer compiles.
 hex  = "0.4.3"
