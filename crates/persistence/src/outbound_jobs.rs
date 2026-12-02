@@ -18,6 +18,15 @@ use sqlx::{Postgres, Transaction};
 
 use crate::{Database, PersistenceError};
 
+/// The advisory-lock key pair [`Database::claim_due_outbound_job`] holds for the length of one
+/// claim transaction, so that no two claims decide from snapshots that miss each other.
+///
+/// `PostgreSQL` keeps the two-`int4` key space apart from the single-`bigint` one. All services
+/// share one database, and their schema locks and `hashtextextended` keys all use the `bigint`
+/// space, so a pair cannot collide with them. The class is the ASCII of `tgob` (Telegram outbound);
+/// the object number is 1.
+const OUTBOUND_CLAIM_LOCK: (i32, i32) = (0x7467_6f62, 1);
+
 /// What kind of Bot API write a job performs. A closed vocabulary enforced by the schema's CHECK;
 /// [`OutboundJobKind::as_str`] mirrors exactly the strings it accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,16 +335,29 @@ impl Database {
     /// Claim the next due job, honoring strict per-chat FIFO and one-job-in-flight-per-chat.
     ///
     /// Eligible means waiting (`ready`/`retry_wait`) past its `next_attempt_at`, or `sending`
-    /// past its lease expiry (a crashed sender's orphan). Among eligible rows each chat's head —
-    /// its lowest id, which under `UUIDv7` minting is its earliest enqueue — competes, and ONE head
-    /// wins per call. The winner flips to `sending` with a fresh lease and its attempt count
+    /// past its lease expiry (a crashed sender's orphan). A row is NOT eligible while an earlier
+    /// row of its chat and delivery class waits in `retry_wait`: a head that was claimed and put
+    /// back (transient failure, `429`, limiter deferral) keeps its place, and a due successor
+    /// cannot overtake it. A `ready` row scheduled in the future (a throttled edit, a quiet-hours
+    /// notification) has not entered delivery and blocks nothing. Among eligible rows each chat's
+    /// head — its lowest id, which under `UUIDv7` minting is its earliest enqueue — competes, and
+    /// ONE head wins per call. The winner flips to `sending` with a fresh lease and its attempt count
     /// advances AT CLAIM: a crash between send and settlement leaves the count honest, which is
     /// what bounds retries across restarts.
     ///
-    /// One statement does the whole dance. `PostgreSQL` forbids `FOR UPDATE` alongside `DISTINCT
-    /// ON`, so the candidate rows are locked first (`SKIP LOCKED`, so concurrent senders never
-    /// block each other) and the per-chat head is picked from the locked set — the same shape the
-    /// update claim in `updates.rs` uses.
+    /// Claims are serialized by a transaction-scoped advisory lock, taken in its own statement
+    /// before any other and held until commit. Under `READ COMMITTED` each statement reads its own
+    /// snapshot, so the claim statement then sees every earlier claim as committed. Without the
+    /// lock, a claim whose snapshot predated a concurrent claim's commit read that chat as idle:
+    /// the `FOR UPDATE` recheck dropped only the row the other claim took, and the chat's next row
+    /// was claimed too. Settlements stay outside the lock. While a job's lease is unexpired, a
+    /// settlement that commits after the snapshot only makes the claim more conservative. An edit
+    /// that outlives its lease is reclaimable by design, and its late settlement can still race a
+    /// claim; one in flight per chat is only as strong as the lease.
+    ///
+    /// The claim itself is one statement. `PostgreSQL` forbids `FOR UPDATE` alongside `DISTINCT
+    /// ON`, so the candidate rows are locked first (`SKIP LOCKED`) and the per-chat head is picked
+    /// from the locked set — the same shape the update claim in `updates.rs` uses.
     ///
     /// # Errors
     ///
@@ -346,6 +368,7 @@ impl Database {
         lease_ttl_secs: u32,
     ) -> Result<Option<QueuedOutboundJob>, PersistenceError> {
         let mut transaction = self.pool.begin().await.map_err(PersistenceError::Query)?;
+        lock_claims(&mut transaction).await?;
         quarantine_expired_sends(&mut transaction, now).await?;
         let row: Option<ClaimedRow> = sqlx::query_as(
             "with busy as (
@@ -355,11 +378,19 @@ impl Database {
              ),
              candidates as (
                  select id, chat_id
-                 from telegram.outbound_jobs
+                 from telegram.outbound_jobs as job
                  where chat_id not in (select chat_id from busy)
                    and ((state in ('ready', 'retry_wait')
                             and next_attempt_at <= to_timestamp($1))
                         or (state = 'sending' and lease_expires_at <= to_timestamp($1)))
+                   and not exists (
+                       select 1
+                       from telegram.outbound_jobs as earlier
+                       where earlier.chat_id = job.chat_id
+                         and earlier.delivery_class = job.delivery_class
+                         and earlier.state = 'retry_wait'
+                         and earlier.id < job.id
+                   )
                  order by chat_id, id
                  for update skip locked
              ),
@@ -594,6 +625,19 @@ async fn settle_notification(
     .execute(&mut **transaction)
     .await
     .map_err(PersistenceError::Query)?;
+    Ok(())
+}
+
+/// Take [`OUTBOUND_CLAIM_LOCK`] until the transaction ends. It must be the transaction's first
+/// statement, so that every later statement reads a snapshot taken after the previous claim
+/// committed.
+async fn lock_claims(transaction: &mut Transaction<'_, Postgres>) -> Result<(), PersistenceError> {
+    sqlx::query("select pg_advisory_xact_lock($1, $2)")
+        .bind(OUTBOUND_CLAIM_LOCK.0)
+        .bind(OUTBOUND_CLAIM_LOCK.1)
+        .execute(&mut **transaction)
+        .await
+        .map_err(PersistenceError::Query)?;
     Ok(())
 }
 

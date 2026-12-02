@@ -63,9 +63,10 @@ const SCHEMA: &str = include_str!("../../../schema.sql");
 /// The advisory-lock key `apply_schema` holds while it decides and applies.
 ///
 /// One arbitrary but fixed 64-bit value; `PostgreSQL` advisory locks are a namespace of integers
-/// with no meaning of their own, and nothing else in this system takes one. Kept because a restart
-/// that overlaps the previous process's grace window is two processes, for a few seconds, and both
-/// call this method. The value is distinct from every other service's key by construction: it is
+/// with no meaning of their own. The outbound claim lock in `outbound_jobs.rs` uses the separate
+/// two-`int4` key space, so it never conflicts with this key. Kept because a restart that overlaps
+/// the previous process's grace window is two processes, for a few seconds, and both call this
+/// method. The value is distinct from every other service's key by construction: it is
 /// the ASCII of `rataskr` plus this service's own suffix.
 const SCHEMA_LOCK: i64 = 0x7261_7461_736b_7202;
 
