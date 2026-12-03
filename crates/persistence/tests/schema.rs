@@ -131,6 +131,60 @@ async fn the_schema_applies_once_and_tolerates_being_applied_again() {
     drop_database(&name).await;
 }
 
+/// The single-`bigint` advisory-lock keys the other Ratatoskr services hold, as surveyed across the
+/// fleet on 2026-12-03. All services share one database, so a service that holds one of these keys
+/// must not stop this one from applying its schema.
+const OTHER_SERVICES_LOCK_KEYS: [i64; 12] = [
+    0x7261_7461_736b_7201,     // platform and chatgpt schema
+    0x7261_7461_736b_7202,     // extractor schema
+    0x7261_7461_736b_7203,     // github schema
+    0x7261_7461_736b_7204,     // knowledge schema and threads relation
+    0x7261_7461_736b_7205,     // instagram schema
+    0x7261_7461_736b_7206,     // threads and claude schema
+    0x7261_7461_7369_7401,     // sites schema
+    0x7261_7461_6e6f_7401,     // notes schema
+    0x7261_7461_7661_7501,     // vault schema
+    0x7261_7461_7661_7504,     // vault mirror lifecycle
+    0x596f_7574_7562_654d,     // extractor media budget
+    6_941_023_317_588_530_517, // x schema
+];
+
+/// Another service that holds its own advisory-lock key does not block this schema application.
+#[tokio::test]
+async fn another_services_advisory_lock_does_not_block_the_schema() {
+    let (url, name) = create_database().await;
+
+    // A separate session in the same database holds every other service's key, the way a
+    // neighbour's long `apply_schema` or claim would. Advisory locks are scoped to a database, so
+    // the keys must be held in the one this test applies to.
+    let neighbour = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await
+        .expect("a fresh database must be connectable");
+    let mut held = neighbour.acquire().await.expect("a connection is free");
+    sqlx::query("select pg_advisory_lock(key) from unnest($1::bigint[]) as key")
+        .bind(OTHER_SERVICES_LOCK_KEYS.as_slice())
+        .execute(&mut *held)
+        .await
+        .expect("the neighbour takes its keys");
+
+    let database = Database::connect(&config(&url))
+        .await
+        .expect("a fresh database must be connectable");
+    let applied =
+        tokio::time::timeout(std::time::Duration::from_secs(10), database.apply_schema()).await;
+
+    database.close().await;
+    drop(held);
+    neighbour.close().await;
+    drop_database(&name).await;
+
+    applied
+        .expect("apply_schema must not wait on another service's advisory-lock key")
+        .expect("the schema applies");
+}
+
 /// An existing namespace without evidence for this binary's embedded definition is stale, not a
 /// schema that startup may silently bless.
 #[tokio::test]

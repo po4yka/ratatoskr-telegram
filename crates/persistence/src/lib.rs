@@ -66,9 +66,15 @@ const SCHEMA: &str = include_str!("../../../schema.sql");
 /// with no meaning of their own. The outbound claim lock in `outbound_jobs.rs` uses the separate
 /// two-`int4` key space, so it never conflicts with this key. Kept because a restart that overlaps
 /// the previous process's grace window is two processes, for a few seconds, and both call this
-/// method. The value is distinct from every other service's key by construction: it is
-/// the ASCII of `rataskr` plus this service's own suffix.
-const SCHEMA_LOCK: i64 = 0x7261_7461_736b_7202;
+/// method.
+///
+/// All services share one database, so this key must differ from every other service's
+/// single-`bigint` advisory-lock key, and nothing in the key itself guarantees that. The value is
+/// the ASCII of `ratatel` followed by `01`, in the same form as the keys of Vault, Sites and Notes.
+/// It differs from every key the fleet held on 2026-12-03; the test
+/// `another_services_advisory_lock_does_not_block_the_schema` holds those keys and fails if this one
+/// matches any of them. A new key in any service must be checked against that list.
+const SCHEMA_LOCK: i64 = 0x7261_7461_7465_6c01;
 
 /// A failure in the pool, the schema, or a query.
 #[derive(Debug, thiserror::Error)]

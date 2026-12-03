@@ -149,3 +149,14 @@ The current schema SHALL store the notification identity, recipient, target chat
 
 - **WHEN** one notification resolves to two independently authorized chats
 - **THEN** each chat can hold one separate deduplicated decision
+
+### Requirement: Schema application holds a lock no other service holds
+
+The lock that serializes schema application SHALL be a key that no other Ratatoskr service holds
+in the shared database. Schema application SHALL NOT wait while another service holds any of its
+own advisory-lock keys.
+
+#### Scenario: Another service holds its keys during startup
+- **WHEN** another session in the same database holds every single-`bigint` advisory-lock key the
+  other Ratatoskr services use, and this service applies its schema
+- **THEN** the schema application completes without waiting for that session
