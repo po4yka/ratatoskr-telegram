@@ -44,7 +44,7 @@ uuid.workspace    = true
 async-nats.workspace = true
 hex.workspace = true
 metrics-exporter-prometheus.workspace = true
-nkeys = "0.4.5"
+nkeys = "0.6.0"
 ratatoskr-telegram-persistence = { workspace = true, features = ["test-support"] }
 sqlx.workspace  = true
 tower.workspace = true
