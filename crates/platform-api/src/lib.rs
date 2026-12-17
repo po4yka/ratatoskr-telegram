@@ -13,6 +13,7 @@ pub mod assertion;
 pub mod assertion_key;
 pub mod session;
 mod stream;
+mod tls;
 
 pub use session::{Clock, SessionSource};
 pub use stream::EventStream;
@@ -185,18 +186,16 @@ impl Client {
         call: Duration,
         idle: Duration,
     ) -> Result<Self, PlatformError> {
-        let http = reqwest::ClientBuilder::new()
+        let http = tls::with_tls(reqwest::ClientBuilder::new())
             .timeout(call)
-            .use_rustls_tls()
             .build()
             .map_err(PlatformError::Network)?;
         // A total timeout covers the response body, so it would cut every stream at the call
         // timeout although Platform holds it open with keep-alives. The read timeout resets on
         // every received chunk and ends a stream that has gone silent.
-        let stream_http = reqwest::ClientBuilder::new()
+        let stream_http = tls::with_tls(reqwest::ClientBuilder::new())
             .connect_timeout(call)
             .read_timeout(idle)
-            .use_rustls_tls()
             .build()
             .map_err(PlatformError::Network)?;
         Ok(Self {
