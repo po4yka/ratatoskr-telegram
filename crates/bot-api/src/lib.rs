@@ -14,6 +14,8 @@
 //! Tests never contact Telegram: the base URL points at a harness server serving recorded
 //! fixtures.
 
+mod tls;
+
 use std::time::Duration;
 
 use secrecy::{ExposeSecret as _, SecretString};
@@ -141,9 +143,8 @@ impl Client {
         base_url: &Url,
         timeout: Duration,
     ) -> Result<Self, BotApiError> {
-        let http = reqwest::ClientBuilder::new()
+        let http = tls::with_tls(reqwest::ClientBuilder::new())
             .timeout(timeout)
-            .use_rustls_tls()
             .build()
             .map_err(|error| BotApiError::Network(Arc::new(error)))?;
 

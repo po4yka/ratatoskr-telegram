@@ -17,6 +17,16 @@ ignore  = [
     # not build the affected code. Review by 2027-03-01, or drop this entry when nkeys moves to
     # ed25519-dalek 3.
     "RUSTSEC-2026-0620",
+    # RUSTSEC-2026-0543: chrono is unmaintained. No fixed release exists. It reaches this workspace
+    # only through `teloxide-core` 0.13 (teloxide 0.17, the latest), which requires chrono ^0.4 for
+    # the Bot API timestamp types. The advisory reports no vulnerability. Revisit when a teloxide
+    # release drops chrono. Review by 2027-03-01.
+    "RUSTSEC-2026-0543",
+    # RUSTSEC-2026-0173: proc-macro-error2 is unmaintained. It runs only at build time, inside the
+    # `aquamarine` 0.6 proc macro that teloxide 0.17 (the latest) uses for its documentation
+    # diagrams; no code of it is linked into a binary. Revisit when a teloxide release drops
+    # aquamarine. Review by 2027-03-01.
+    "RUSTSEC-2026-0173",
 ]
 
 [licenses]

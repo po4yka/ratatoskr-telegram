@@ -13,6 +13,8 @@ path = "src/lib.rs"
 
 [dependencies]
 reqwest.workspace  = true
+rustls.workspace   = true
+webpki-roots.workspace = true
 tokio.workspace    = true
 url.workspace      = true
 thiserror.workspace = true
