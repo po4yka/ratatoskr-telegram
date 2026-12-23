@@ -1,0 +1,79 @@
+# Notification delivery
+
+How a notification that Platform raised becomes one message in the private chat of its recipient,
+according to the preferences that the recipient set with `/settings`.
+
+## Settings
+
+| Form | Effect |
+|---|---|
+| `/settings` | Shows the current policy |
+| `/settings notifications on\|off` | The global switch |
+| `/settings notification <class> on\|off\|inherit` | The override for one known class |
+| `/settings quiet-hours inherit\|disabled\|HH:MM-HH:MM` | The quiet hours, in UTC |
+| `/settings high-priority-bypass on\|off` | Whether high priority passes quiet hours |
+
+- The known classes are `operation_completed`, `operation_failed`, `analysis_ready`, `backup_outcome`,
+  `watch_triggered` and `archive_imported`.
+- The policy belongs to one user and one bound private chat. The access gate checks both on every update,
+  so another user or chat cannot change it. A change of one class leaves the others as they are.
+- A wrong form, such as equal or out-of-range times or an unknown class, gets one usage reply and stores
+  nothing. There is no dialogue to continue.
+
+## Admission
+
+- The dispatcher consumes only `platform.notification.raised.v1` envelopes from the subject
+  `evt.platform.notification.raised.v1`. It checks the envelope, that the tenant is the recipient, and
+  the typed payload.
+- Eligible chats come only from `telegram.private_chat_bindings` of an enabled identity whose
+  `internal_user_id` is the recipient, with an enabled chat. A chat id that looks like a Telegram user id
+  is never enough.
+- Each notification has one decision per chat. The same notification under a new event id creates no
+  second decision and no second job.
+- A recipient without an eligible chat is recorded as undeliverable. Nothing is sent, and the message is
+  acknowledged, not retried.
+- A malformed envelope, another event type or an invalid payload creates no job. Only the failure class
+  (`wrong_event_type`, `invalid_envelope`, `invalid_notification`), the stream sequence and the event id
+  are stored, never the content.
+
+## Policy
+
+- The global switch and the class override apply before anything is queued. A disabled class gives the
+  decision `suppressed`, without a job.
+- A custom window of the user wins over the hint of the producer. `inherit` uses a valid hint, and
+  `disabled` ignores it.
+- A notification inside the window waits until the end of the window, unless its priority is high and the
+  user allowed the bypass. A window whose start is later than its end crosses midnight.
+- A well-formed class that this build does not know is stored as it is and follows the global switch.
+
+## Message
+
+- The message holds the title and the optional detail, both escaped, so they cannot add tags, links or
+  buttons. It holds no link or button of its own.
+- A raw domain payload, credential, provider error, username, URL with a secret or trace is never
+  rendered or logged.
+
+## Delivery
+
+- The job uses the queue of [Outbound delivery](outbound-delivery.md), with its order, rate limits, retry
+  bound and priority below direct responses.
+- A decision is `delivered` only after Telegram acknowledges the message. A blocked bot or a forbidden
+  chat ends in a permanent failure, without endless retry.
+- The bus message is acknowledged after the decision commits. An invalid message is terminated. When the
+  database fails, the message is redelivered after 2 seconds.
+
+## NATS connection
+
+- The dispatcher opens the durable `ratatoskr_telegram_notifications` in the stream `ratatoskr_events`.
+  It never creates or changes the durable, and it checks its configuration before use.
+- The connection uses the inbox prefix `_INBOX_telegram`, defined once. The dispatcher needs no
+  subscription wider than `_INBOX_telegram.>`. With the default prefix, the JetStream requests get no
+  reply and time out.
+- `deploy/nats/identity.conf` is a copy of the `TELEGRAM` stanza in Platform's `ratatoskr.conf`. The two
+  match except for comments, whitespace and the nkey.
+
+Tests: `services/webhook/tests/settings.rs`, `services/dispatcher/tests/notifications.rs`,
+`services/dispatcher/tests/inbox_prefix.rs`, `services/dispatcher/tests/runtime.rs`,
+`crates/persistence/tests/notification_admission.rs`,
+`crates/persistence/tests/notification_preferences.rs`,
+`crates/persistence/tests/notification_outbound.rs`.

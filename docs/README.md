@@ -10,6 +10,7 @@
 - `TESTING.md` — update, dialogue, Mini App, delivery, and integration tests.
 - `IMPLEMENTATION_PLAN.md` — ordered Telegram vertical slices.
 - `runbooks/` — credential rotation, dead updates, stuck operations and unknown sends.
+- `specs/` — what each capability does today, one file per capability.
 - `adr/README.md` — decision process.
 
 Root: `README.md`, `AGENTS.md`, `DEVELOPMENT.md`, `SECURITY.md`.
