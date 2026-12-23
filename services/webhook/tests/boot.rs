@@ -744,8 +744,7 @@ fn probe(admin_port: u16, path: &str) -> (Option<String>, String) {
     let status = response.lines().next().map(ToOwned::to_owned);
     let body = response
         .split_once("\r\n\r\n")
-        .map(|(_, body)| body.to_owned())
-        .unwrap_or_default();
+        .map_or_default(|(_, body)| body.to_owned());
     (status, body)
 }
 

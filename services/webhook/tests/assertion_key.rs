@@ -142,7 +142,7 @@ fn public_refuses_a_malformed_seed_without_echoing_it() {
         path_argument(&directory.path().join("absent")),
     ]);
     assert_ne!(missing.status.code(), Some(0));
-    assert!(missing.stdout.is_empty());
+    assert_eq!(missing.stdout, [] as [u8; 0]);
     assert!(streams(&missing).contains("assertion-key: "));
 }
 

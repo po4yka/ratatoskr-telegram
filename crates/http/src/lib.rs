@@ -279,7 +279,6 @@ async fn serve_until_signal(
 /// It exists so an environment can be validated in CI or an init container before a process is
 /// allowed to start. Both outputs go to stderr: no subscriber exists yet, and the workspace forbids
 /// writing to stdout so that a stray line can never be mistaken for a log record.
-#[must_use]
 pub fn check_config(role: telegram_core::RuntimeRole) -> ExitCode {
     match telegram_core::config::load(role) {
         Ok(config) => {

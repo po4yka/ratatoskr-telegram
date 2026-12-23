@@ -656,10 +656,7 @@ fn platform_value_violations(config: &TelegramConfig) -> Vec<Violation> {
 }
 
 fn hex_bytes_32(text: &str) -> bool {
-    if text.len() != 64 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return false;
-    }
-    true
+    text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// V17 — role requirements. Both runtime roles perform Platform work from item 5 on, so both

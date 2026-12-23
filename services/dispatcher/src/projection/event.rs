@@ -244,7 +244,7 @@ struct SnapshotWire {
 #[cfg(test)]
 #[allow(clippy::panic, reason = "assertions inside the in-crate test module")]
 mod tests {
-    use super::{OperationStatus, ParseError, from_envelope_json};
+    use super::{OperationStatus, ParseError, SafeLine, from_envelope_json};
 
     /// A minimal valid envelope copied field-for-field from the published contract's shapes
     /// (`platform.operation.progressed.v1`, snapshot required fields included).
@@ -340,6 +340,6 @@ mod tests {
         assert_eq!(event.status, OperationStatus::Queued);
         assert_eq!(event.stage, None);
         assert_eq!(event.progress_percent, None);
-        assert!(event.errors.is_empty());
+        assert_eq!(event.errors, [] as [SafeLine; 0]);
     }
 }

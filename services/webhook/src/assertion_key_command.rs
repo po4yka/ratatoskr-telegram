@@ -18,14 +18,12 @@ const USAGE: &str = "usage: ratatoskr-telegram-webhook assertion-key generate <p
 const EX_USAGE: u8 = 64;
 
 /// Print the usage line to stderr and return the usage exit status.
-#[must_use]
 pub fn usage() -> ExitCode {
     let _ = writeln!(std::io::stderr(), "{USAGE}");
     ExitCode::from(EX_USAGE)
 }
 
 /// Run `assertion-key <action> <path>` over the arguments that follow the subcommand name.
-#[must_use]
 pub fn run(arguments: &[String]) -> ExitCode {
     let result = match arguments {
         [action, path] if action == "generate" => assertion_key::generate(Path::new(path)),

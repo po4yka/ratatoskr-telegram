@@ -67,11 +67,7 @@ struct Harness {
 }
 
 impl Harness {
-    #[expect(
-        clippy::unused_async,
-        reason = "test call sites share an async harness API while port readiness is synchronised by a standard channel"
-    )]
-    async fn spawn(respond: impl Fn(&Captured) -> Value + Send + Sync + 'static) -> Self {
+    fn spawn(respond: impl Fn(&Captured) -> Value + Send + Sync + 'static) -> Self {
         Self::spawn_raw(move |captured| Json(respond(captured)).into_response())
     }
 
@@ -174,8 +170,7 @@ async fn get_me_returns_the_bot_identity() {
     let harness = Harness::spawn({
         let me = fixture(include_str!("fixtures/get_me.json"));
         move |_| me.clone()
-    })
-    .await;
+    });
     let me = client(&harness.base_url)
         .get_me()
         .await
@@ -201,8 +196,7 @@ async fn an_api_error_surfaces_as_its_class_without_the_token() {
     let harness = Harness::spawn({
         let error = fixture(include_str!("fixtures/api_error.json"));
         move |_| error.clone()
-    })
-    .await;
+    });
     let failure = client(&harness.base_url)
         .send_message(ChatId(900_700_601), "synthetic text", None)
         .await
@@ -231,8 +225,7 @@ async fn a_rate_limited_answer_carries_its_retry_delay() {
     let harness = Harness::spawn({
         let limited = fixture(include_str!("fixtures/rate_limited.json"));
         move |_| limited.clone()
-    })
-    .await;
+    });
     let failure = client(&harness.base_url)
         .send_message(ChatId(900_700_601), "synthetic text", None)
         .await
@@ -272,8 +265,7 @@ async fn a_call_beyond_the_timeout_is_a_network_failure() {
     let harness = Harness::spawn(|_| {
         std::thread::sleep(Duration::from_secs(1));
         ok_result(&json!(true))
-    })
-    .await;
+    });
     let slow = Client::new(
         &SecretString::new(TOKEN.into()),
         &harness.base_url,
@@ -292,8 +284,7 @@ async fn a_call_beyond_the_timeout_is_a_network_failure() {
 async fn send_message_posts_its_typed_payload() {
     let harness = Harness::spawn(move |_| {
         ok_result(&fixture(include_str!("fixtures/message.json"))["message"])
-    })
-    .await;
+    });
     let message = client(&harness.base_url)
         .send_message(ChatId(900_700_602), "synthetic text", None)
         .await
@@ -311,8 +302,7 @@ async fn send_message_posts_its_typed_payload() {
 #[tokio::test]
 async fn edit_message_text_addresses_one_message() {
     let harness =
-        Harness::spawn(|_| ok_result(&fixture(include_str!("fixtures/message.json"))["message"]))
-            .await;
+        Harness::spawn(|_| ok_result(&fixture(include_str!("fixtures/message.json"))["message"]));
     client(&harness.base_url)
         .edit_message_text(ChatId(900_700_602), MessageId(55), "edited text", None)
         .await
@@ -327,7 +317,7 @@ async fn edit_message_text_addresses_one_message() {
 /// `answer_callback_query` names only the query id it answers.
 #[tokio::test]
 async fn answer_callback_query_names_the_query_id() {
-    let harness = Harness::spawn(|_| ok_result(&json!(true))).await;
+    let harness = Harness::spawn(|_| ok_result(&json!(true)));
     client(&harness.base_url)
         .answer_callback_query("4382fecwq")
         .await
@@ -340,7 +330,7 @@ async fn answer_callback_query_names_the_query_id() {
 /// `send_chat_action` posts the typed action's wire name.
 #[tokio::test]
 async fn send_chat_action_posts_the_wire_action_name() {
-    let harness = Harness::spawn(|_| ok_result(&json!(true))).await;
+    let harness = Harness::spawn(|_| ok_result(&json!(true)));
     client(&harness.base_url)
         .send_chat_action(ChatId(900_700_602), ChatAction::Typing)
         .await
@@ -356,8 +346,7 @@ async fn send_chat_action_posts_the_wire_action_name() {
 #[tokio::test]
 async fn send_and_edit_carry_parse_mode_and_reply_markup() {
     let harness =
-        Harness::spawn(|_| ok_result(&fixture(include_str!("fixtures/message.json"))["message"]))
-            .await;
+        Harness::spawn(|_| ok_result(&fixture(include_str!("fixtures/message.json"))["message"]));
     let markup = json!({
         "inline_keyboard": [[{"text": "Open", "url": "https://t.me/ratatoskr_test_bot"}]]
     });
@@ -401,7 +390,7 @@ async fn send_and_edit_carry_parse_mode_and_reply_markup() {
 /// teloxide frames this method as multipart because of its optional certificate parameter.
 #[tokio::test]
 async fn set_webhook_carries_the_url_and_the_secret() {
-    let harness = Harness::spawn(|_| ok_result(&json!(true))).await;
+    let harness = Harness::spawn(|_| ok_result(&json!(true)));
     let webhook_secret = SecretString::new("webhook-secret-0123456789abcdef".into());
     client(&harness.base_url)
         .set_webhook(
@@ -434,8 +423,7 @@ async fn get_file_resolves_the_harness_file_metadata() {
     let harness = Harness::spawn({
         let file = fixture(include_str!("fixtures/get_file.json"));
         move |_| file.clone()
-    })
-    .await;
+    });
     let resolved: File = client(&harness.base_url)
         .get_file("attach-doc-1")
         .await

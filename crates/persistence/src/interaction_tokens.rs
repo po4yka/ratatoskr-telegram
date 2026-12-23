@@ -619,7 +619,7 @@ impl Database {
 
 pub(crate) fn mint_token() -> String {
     let mut bytes = [0_u8; 48];
-    for chunk in bytes.chunks_exact_mut(16) {
+    for chunk in bytes.as_chunks_mut::<16>().0 {
         chunk.copy_from_slice(Uuid::new_v4().as_bytes());
     }
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)

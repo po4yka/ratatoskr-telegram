@@ -53,10 +53,8 @@ pub fn decode_seed(hex_key: &str) -> Result<[u8; 32], AssertionKeyError> {
         return Err(AssertionKeyError::Malformed);
     }
     let mut seed = [0_u8; 32];
-    for (slot, pair) in seed.iter_mut().zip(bytes.chunks_exact(2)) {
-        let [high, low] = pair else {
-            return Err(AssertionKeyError::Malformed);
-        };
+    for (slot, pair) in seed.iter_mut().zip(bytes.as_chunks::<2>().0) {
+        let [high, low] = pair;
         let (Some(high), Some(low)) = (digit(*high), digit(*low)) else {
             return Err(AssertionKeyError::Malformed);
         };

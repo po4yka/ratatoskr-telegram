@@ -40,10 +40,10 @@ jobs:
         # Pinned by digest, not by tag. A service container runs on the runner beside the checkout
         # and the build, on the same network, so a compromised `postgres:17` is a path to the crates.io
         # downloads that produce the release binary — the same threat that makes every action here a
-        # SHA. This digest is `postgres:17` as it stood on 2026-11-30: PostgreSQL 17.12. It is the
+        # SHA. This digest is `postgres:17` as it stood on 2026-12-23: PostgreSQL 17.12. It is the
         # multi-architecture index rather than one image, so the pin constrains the version and not the
         # runner. zizmor reports the tag form as `unpinned-images`.
-        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:
           POSTGRES_USER: telegram
           POSTGRES_PASSWORD: telegram
@@ -79,7 +79,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Start disposable JetStream for notification-consumer tests
-        run: docker run --detach --rm --name telegram-ci-nats --publish 4222:4222 nats@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a --jetstream --store_dir=/data
+        run: docker run --detach --rm --name telegram-ci-nats --publish 4222:4222 nats@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523 --jetstream --store_dir=/data
 
       # `inbox_prefix.rs` starts its own authorization-enabled broker to prove the dispatcher
       # completes JetStream requests under the Telegram stanza of `deploy/nats/identity.conf`, so
@@ -157,7 +157,7 @@ jobs:
       # Reads RustSec, the licence set, duplicate versions and the source policy. Nothing else in
       # the gate looks at any of them. The sibling services found real advisories this way that
       # neither clippy nor test can see.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-deny
       - run: cargo deny check
