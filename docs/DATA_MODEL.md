@@ -3,9 +3,9 @@
 ## Owned schema: `telegram.*`
 
 - `identities`: Telegram user ID, internal user binding, display snapshot, access/status.
-- `chats`: chat/thread type, binding, permissions, notification policy.
+- `chats`: private chats and their access state; `private_chat_bindings` joins an internal user to one.
 - `updates`: update ID, safe type/hash, received/processed status, attempts/error.
-- `interactions` and `dialog_states`: versioned, expiring interaction state. The current
+- `dialog_states`: versioned, expiring interaction state. The current
   `github_repository` kind stores a bounded typed target/account/selection/result payload, stable
   action identity, expected acknowledged message, lifecycle, and terminal time.
 - `interaction_tokens`: exact 64-character URL-safe random authority shared by `callback`,
@@ -15,8 +15,12 @@
   either a source URL or typed blob facts and minimized forwarded-message provenance server-side.
   A `library_read` command row stores only the canonical user and analysis references needed for
   the action; it carries no title, snippet, document reference, or query and expires after 15 minutes.
-- `message_bindings`: operation/entity -> chat/message/thread, last projection/version.
-- notification preferences, outbound queue/delivery attempts, outbox/inbox.
+- `message_bindings`: operation and chat -> message, last rendered revision, last event time, terminal flag.
+- `outbound_jobs`: the durable send and edit queue with its lease, attempts and outcome.
+- `notification_preferences`, `notification_class_preferences`, `notification_decisions` and
+  `notification_transport_failures`: policy, each admission decision, and refused deliveries.
+- `inbox`: consumed event identities. No outbox exists, because this service publishes no bus event.
+- `schema_fingerprint`: the hash of the `schema.sql` that created the schema.
 
 ## Constraints
 

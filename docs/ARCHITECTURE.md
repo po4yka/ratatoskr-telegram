@@ -1,9 +1,12 @@
 # Ratatoskr Telegram Architecture
 
-> Status: target architecture. Plan items 1 through 8 and item 10 are implemented, including secure durable
-> intake, capture/GitHub flows, ordered delivery, generalized interaction tokens, versioned dialogue
-> state, opaque `/start` intents, bounded cleanup, preference-gated notifications, and the
-> single-host operational profile. Mini App authentication remains planned.
+> Status: target architecture. Plan items 1 through 8, 10 and 11 are implemented, including secure
+> durable intake, capture/GitHub flows, ordered delivery, generalized interaction tokens, versioned
+> dialogue state, opaque `/start` intents, bounded cleanup, preference-gated notifications, library
+> commands, and the single-host operational profile. Mini App authentication remains planned. These
+> lists are the early target and differ from the tree: the crates in section 3, the tables in section 5,
+> the commands in section 10, the inputs in section 11, the job states in section 18, the messages in
+> section 22 and the metric names in section 27. For the current names read `schema.sql` and the README.
 
 ## 1. Purpose
 

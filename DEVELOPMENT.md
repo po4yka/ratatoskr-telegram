@@ -1,14 +1,15 @@
 # Developing Ratatoskr Telegram
 
 > Status: Implemented for plan items 1 through 8 and 10–11; item 9 remains Proposed.
-> Last reviewed: 2026-08-28
+> Last reviewed: 2026-12-23
 
 ## Current stage
 
 Plan items 1 through 8 and items 10–11 of `docs/IMPLEMENTATION_PLAN.md` are implemented and the commands marked **real**
 below are real. The Cargo workspace, its pinned toolchain and its committed `Cargo.lock`; the
-`ratatoskr-telegram-core`, `ratatoskr-telegram-telemetry`, `ratatoskr-telegram-http` and
-`ratatoskr-telegram-persistence` library crates; the `ratatoskr-telegram-webhook` and
+`ratatoskr-telegram-core`, `ratatoskr-telegram-telemetry`, `ratatoskr-telegram-http`,
+`ratatoskr-telegram-persistence`, `ratatoskr-telegram-bot-api`, `ratatoskr-telegram-platform-api` and
+`ratatoskr-telegram-blob-store` library crates; the `ratatoskr-telegram-webhook` and
 `ratatoskr-telegram-dispatcher` binaries; typed configuration loaded from `RATATOSKR__` environment
 variables with unknown keys refused; the typed error hierarchy with its internal arm; the `tracing`
 subscriber with optional OTLP span export and real trace ids without a collector; liveness,
@@ -100,7 +101,8 @@ only the global switch. Quiet hours are UTC. A custom user window overrides a pr
 explicit internal-user/private-chat binding: the internal user is written by the first Platform
 session exchange of the sender, the private chat by the authorization gate. Telegram exposes
 no `/admin`, `/dbinfo`, `/dbverify`, or process-health bot command: operators use the private
-health and metrics listeners, while `/status <operation>` remains user-facing operation status.
+health and metrics listeners. No `/status <operation>` command exists either; a user follows an
+operation through its edited message or its `/start` deep link.
 
 ## The dispatcher's delivery pipeline
 
@@ -163,6 +165,9 @@ the boot test fails on any clean checkout.
 This list and the `gate` job's step list in `.github/workflows/ci.yml` are the same list. If they
 drift, this document is wrong. That is asserted by a step in the workflow rather than left to
 whoever edits one of the two files.
+
+The same workflow also checks the operator script outside this list: `bash -n` on
+`deploy/bin/telegram-ops`, then `bash deploy/tests/telegram_ops_test.sh`.
 
 `cargo deny check` runs in its own `deny` job in the same workflow, not in the gate above, so a new
 RustSec advisory cannot hide a clippy or test failure behind it. `deny.toml` also pins the

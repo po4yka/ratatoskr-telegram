@@ -6,11 +6,11 @@ references:
 context: |
   `ratatoskr-telegram` — The Telegram interaction bounded context. It provides a Bot API interface and will provide Mini App authentication for submitting articles, tracking GitHub repositories, following long-running operations and receiving notifications.
 
-  Current stack: Rust/Tokio, Axum/Tower, the Telegram Bot API through `teloxide`, SQLx/PostgreSQL, tracing, and local HTTP test harnesses. The repository has core, telemetry, HTTP, persistence, and Bot API crates; webhook and dispatcher binaries; an operator plane; the first-version schema; and CI.
+  Current stack: Rust/Tokio, Axum/Tower, the Telegram Bot API through `teloxide`, SQLx/PostgreSQL, NATS JetStream, tracing, and local HTTP test harnesses. The repository has core, telemetry, HTTP, persistence, Bot API, Platform API, and blob-store crates; webhook and dispatcher binaries; an operator plane; the first-version schema; and CI.
 
   The webhook currently verifies admission before parsing, applies request limits, persists each parsed payload and deduplication identity before acknowledgment, and uses PostgreSQL as the authority for claims and restart recovery. Its bounded in-process queue is a wake-up hint. Terminal settlement removes the processable payload while retaining deduplication evidence.
 
-  Identity/chat binding, command and Platform operation flow, outbound dispatcher projections, callbacks, deep links, Mini App initData verification, and NATS integration are planned, not implemented.
+  Identity and chat binding, URL, PDF and GitHub flows through Platform, dialogues, callbacks, `/start` deep links, library commands, the ordered outbound queue, operation projections and notifications from NATS are implemented. Mini App initData verification is planned, not implemented.
 
   The gate command list is the fenced block in DEVELOPMENT.md. That list and .github/workflows/ci.yml are one list, and a step in ci.yml fails when they differ, so change both or neither.
 

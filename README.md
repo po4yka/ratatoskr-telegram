@@ -2,7 +2,7 @@
 
 `ratatoskr-telegram` is the Telegram interaction bounded context for Ratatoskr. It provides a Bot API interface and will provide Telegram Mini App authentication for submitting articles, adding or tracking GitHub repositories, following long-running operations, and receiving notifications from a local Ratatoskr deployment.
 
-> **Status:** plan items 1–8 and 10 implemented; Mini App authentication in item 9 remains gated.
+> **Status:** plan items 1–8, 10 and 11 implemented; Mini App authentication in item 9 remains gated.
 > The service admits and deduplicates secure Bot API
 > updates, enforces the private owner access gate, submits URL captures to Platform, and projects
 > their progress through a durable outbound queue. Item 6 also captures forwarded external links
@@ -46,8 +46,7 @@ For domain work, Telegram creates authenticated commands through Platform and re
 
 ## Workspace layout
 
-The workspace exists. Library crates carry the shared concerns; the two planned deployables are
-thin binaries over one harness:
+Library crates carry the shared concerns; the two deployables are thin binaries over one harness:
 
 ```text
 ratatoskr-telegram/
@@ -56,15 +55,17 @@ ratatoskr-telegram/
 │   ├── telemetry/       # tracing subscriber, OTLP export, metrics, build identity
 │   ├── http/            # run(role, routes) lifecycle, operator plane, drain-then-close shutdown
 │   ├── persistence/     # PostgreSQL pool, embedded schema, durable update admission and claims
-│   └── bot-api/         # the typed Bot API client boundary over teloxide (item 2)
+│   ├── bot-api/         # the typed Bot API client boundary over teloxide (item 2)
+│   ├── platform-api/    # the typed Platform client: assertions, captures, GitHub, library, SSE
+│   └── blob-store/      # content-addressed storage for accepted attachments (item 6)
 ├── services/
 │   ├── webhook/         # ratatoskr-telegram-webhook: durable intake + recovery worker
 │   └── dispatcher/      # ratatoskr-telegram-dispatcher (outbound delivery, projections; item 4)
 └── schema.sql           # the first-version `telegram` schema, applied at startup
 ```
 
-Interaction-domain crates (`interactions`, `mini-app-auth`, `message-projections`) are added by the
-plan items that own them, not pre-created empty.
+Interaction code lives in the webhook service and the persistence crate. A crate for Mini App
+authentication arrives with item 9, not before it.
 
 ### `ratatoskr-telegram-webhook`
 
@@ -96,7 +97,7 @@ The shipped single-host profile sets the root to `/mnt/nvme/ratatoskr/blobs/rata
 
 The dispatcher, live since item 4:
 
-- consumes operation and domain events;
+- follows Platform operation streams and consumes the one notification subject;
 - maintains per-chat ordering and rate limits;
 - sends initial, progress, final, and warning messages;
 - edits existing status messages where appropriate;
@@ -131,12 +132,11 @@ A future requirement to read the user's private Telegram dialogs or channel hist
 
 The bot accepts several explicit article inputs:
 
-- a plain URL;
-- `/article <url>`;
-- a forwarded channel message containing a URL;
-- several URLs in one interaction;
-- a PDF document (photos and other file types are refused with one static reply);
-- forwarded or pasted text saved as a note/source.
+- a plain URL, or `/summarize <url>`;
+- a forwarded message, from which the first external link is taken;
+- a PDF document (photos and other file types are refused with one static reply).
+
+Several URLs in one message and text saved as a note are not supported yet.
 
 Typical flow:
 
@@ -214,19 +214,20 @@ If starring succeeds but list filing or backup enrollment fails, the bot reports
 
 ## Commands and interaction model
 
-The command surface includes or reserves:
+The command surface is:
 
 ```text
-/start
+/start <opaque-token>
 /help
-/article <url>
-/repository <url-or-owner/name>
-/status <operation-id>
+/summarize <url>
 /search <query>
 /unread
 /read <opaque-token>
 /settings
 ```
+
+There is no `/article`, `/repository`, `/status` or `/cancel` command. A bare URL opens a capture, a
+canonical GitHub repository URL opens the repository preview, and progress arrives by message edits.
 
 `/search` accepts 1–256 Unicode scalar values and returns at most five escaped summaries from
 Platform. `/unread` is a five-item unread browse. When Platform advertises
@@ -237,13 +238,8 @@ Timeout after a possibly applied PUT is reported as unknown with `/unread` recon
 
 Most actions should also work through natural message routing so the user can simply send a supported URL.
 
-Commands create typed interaction intents rather than directly invoking domain clients. Dialogue state is narrow and durable:
-
-- waiting for repository mode;
-- waiting for confirmation;
-- waiting for note/collection selection;
-- waiting for file upload;
-- resolving an operation retry.
+Commands create typed interaction intents rather than directly invoking domain clients. Dialogue state is narrow and durable. The one kind today is the GitHub repository flow, with the steps
+`preview`, `confirming`, `submitting` and `completed`.
 
 Every state has an expiry and a safe cancellation path. Long-running domain state remains in Platform operations, not Telegram dialogue rows.
 
@@ -350,20 +346,23 @@ expiring, and single-use.
 
 ## Data ownership
 
-The service owns a `telegram.*` PostgreSQL schema:
+The service owns the `telegram` PostgreSQL schema, defined in `schema.sql`:
 
 ```text
-telegram_identities
-telegram_chats
-telegram_updates
-telegram_interactions
+telegram.schema_fingerprint
+telegram.identities
+telegram.chats
+telegram.private_chat_bindings
+telegram.updates
 telegram.dialog_states
 telegram.interaction_tokens
-telegram_message_bindings
-telegram_notification_preferences
-telegram_delivery_attempts
-telegram_outbox
-telegram_inbox
+telegram.message_bindings
+telegram.outbound_jobs
+telegram.notification_preferences
+telegram.notification_class_preferences
+telegram.notification_decisions
+telegram.notification_transport_failures
+telegram.inbox
 ```
 
 Telegram stores interaction and projection state only. Source content, repositories, analyses, and backups remain in the owning bounded context.
@@ -373,12 +372,14 @@ Telegram stores interaction and projection state only. Source content, repositor
 A binding connects a Platform operation or domain result to a Telegram message:
 
 ```text
+bot_id
 operation_id
 chat_id
 message_id
-projection_kind
-last_rendered_version
-last_delivery_status
+last_rendered_revision
+last_rendered_at
+last_event_at
+terminal
 ```
 
 This allows the dispatcher to edit progress safely, avoid duplicate final messages, and recover after restarts.
@@ -403,7 +404,7 @@ Initial self-hosted deployments are owner-first. Access can be restricted throug
 
 Rules:
 
-- unauthorized users receive a generic response without system details;
+- unauthorized users receive no answer, and the refusal class is visible only in telemetry;
 - group/supergroup support is disabled until separately designed;
 - commands are bound to the initiating Telegram user and chat;
 - callbacks and Mini App intents cannot be transferred to another user;
@@ -428,24 +429,11 @@ conversation history, and provider credentials are never rendered.
 
 ## Commands and events
 
-Expected contracts include:
+The service publishes no bus event. Its NATS identity may only read the pre-provisioned notification
+durable, `evt.platform.notification.raised.v1`. Captures, GitHub actions and library calls go to Platform
+over HTTP, and operation progress comes back over Platform's event stream.
 
-```text
-telegram.update.received.v1
-telegram.interaction.created.v1
-telegram.interaction.expired.v1
-telegram.identity.linked.v1
-telegram.message_projection.requested.v1
-telegram.message_projection.delivered.v1
-telegram.delivery.failed.v1
-telegram.mini_app.assertion_issued.v1
-content.extraction.requested.v1
-github.repository.add_requested.v1
-platform.operation.progressed.v1
-platform.operation.completed.v1
-```
-
-Telegram-specific events never carry provider tokens or full raw content when an opaque source or operation reference is sufficient.
+A request to Platform never carries a provider token, and it uses an opaque source or operation reference instead of raw content where one is sufficient.
 
 ## Security invariants
 
@@ -463,25 +451,31 @@ Telegram-specific events never carry provider tokens or full raw content when an
 
 ## Observability
 
-Core metrics include:
+The operator listeners export these metrics:
 
 ```text
-telegram_webhook_duration
-telegram_updates_received
-telegram_updates_deduplicated
-telegram_unauthorized_updates
-telegram_interactions_created
+telegram_webhook_requests_total
+telegram_webhook_duration_seconds
+telegram_updates_received_total
+telegram_updates_denied_total
+telegram_capture_submissions_total
+telegram_identity_binding_total
+telegram_library_commands_total
 telegram_interaction_token_presentations_total
 telegram_dialogue_transitions_total
 telegram_interaction_cleanup_rows_total
-telegram_mini_app_auth_failures
-telegram_delivery_duration
-telegram_delivery_retries
-telegram_rate_limit_waits
-telegram_projection_lag
+telegram_operation_follows_total
+telegram_projection_events_total
+telegram_outbound_queue_depth
+telegram_rate_limit_waits_total
+telegram_delivery_duration_seconds
+telegram_delivery_retries_total
+telegram_delivery_failures_total
 telegram_notification_events_total
 telegram_notification_backlog
 telegram_notification_lag
+telegram_readiness
+telegram_build_info
 ```
 
 Traces correlate Telegram update, interaction, Platform operation, downstream command, result event, and delivered message.

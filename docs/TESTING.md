@@ -4,20 +4,20 @@ Required tests:
 
 - Webhook secret, malformed/oversized body, duplicate/out-of-order updates, fast acknowledgment, restart/redelivery.
 - Identity binding, access allow/deny, private/group/thread context, account changes.
-- Command/message URL/file/forward classification and dialogue expiry/cancel/concurrency.
+- Command/message URL/file/forward classification, file limits, upload delegation and cleanup, and dialogue expiry/cancel/concurrency.
 - Callback token grammar/scope/expiry/single-use/concurrent replay, dialogue expected-version and
   timeout transitions, opaque `/start` ownership/replay, and bounded cleanup that preserves live
   authority plus operation/message-binding state.
 - Mini App `initData` valid/invalid signature, stale auth time, wrong bot/audience, replay, user mismatch.
 - Article flow and GitHub metadata/track/star confirmation/partial-result matrices, including a
   fake Platform/GitHub server that counts action calls and proves preview and selection perform zero.
-- Message projection ordering, stale events, send/edit failure, deletion, retry-after, global/per-chat limits.
-- Notification preferences/privacy, safe escaping, no-secret/content logging.
+- Message projection ordering, stale events, edit coalescing, send/edit failure, blocked bot, deletion, retry-after, global/per-chat limits.
+- Notification deduplication/preferences/privacy, safe Markdown/HTML escaping, no-secret/content logging.
 - Library command grammar/capability gating, bounded hostile-result rendering, read-token
   scope/expiry/concurrency/cleanup, authoritative read outcomes, and content-free telemetry.
-- current-schema creation, outbox/inbox replay, mock Bot API, and workspace Telegram -> Platform -> domain flow.
+- Current-schema creation, inbox replay, mock Bot API, and workspace Telegram -> Platform -> domain flow.
 
-Fixtures use synthetic IDs/updates/files and a mock Bot API; no production bot token.
+Fixtures use synthetic IDs/updates/files and a mock Bot API; no production bot token, real chat, personal message or private file.
 
 The cross-repository acceptance run is the workspace-owned `TG-010` profile at
 `integration/run-telegram-notification.sh`. It pins clean child revisions, allocates ports through
