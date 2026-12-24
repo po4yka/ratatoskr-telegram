@@ -131,6 +131,30 @@ async fn notification_dependency_controls_dispatcher_readiness() {
     assert!(body.contains("\"name\":\"notification_bus\""), "{body}");
 }
 
+/// A worker that ended on its own makes the process unready under its own name, so an operator can
+/// tell it from a dependency failure.
+#[tokio::test]
+async fn a_stopped_background_worker_fails_readiness_by_name() {
+    let state = Arc::new(RuntimeState::new(RuntimeRole::Webhook));
+    state.mark_startup_complete();
+    let (status, _, body) = answer(router(Arc::clone(&state)), "/health/ready").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("{\"name\":\"background_worker\",\"state\":\"pass\"}"),
+        "{body}"
+    );
+
+    state.mark_worker_stopped();
+    let (status, _, body) = answer(router(state), "/health/ready").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        body.contains(
+            "{\"name\":\"background_worker\",\"state\":\"fail\",\"reason\":\"worker_stopped\"}"
+        ),
+        "{body}"
+    );
+}
+
 /// Metrics renders Prometheus text from the installed recorder.
 #[tokio::test]
 async fn metrics_renders_prometheus_text() {

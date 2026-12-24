@@ -1,8 +1,8 @@
 //! R5-10: the follower against a Platform that keeps a progress stream open for several times the
-//! whole-call timeout.
+//! whole-call timeout, and against a follow that panics.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::extract::{Path as AxumPath, State};
@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     AUDIENCE, HarnessState, SEED, database, run_follower, seed_live, serve_harness,
-    session_response,
+    session_response, transient_exchange_harness,
 };
 
 const TERMINAL_FRAME: &str = concat!(
@@ -22,11 +22,11 @@ const TERMINAL_FRAME: &str = concat!(
     "data: {\"status\":\"succeeded\",\"observed_at\":\"2026-10-12T10:00:00Z\"}\n\n",
 );
 
-fn sessions_with_call_timeout(
+fn source_with_call_timeout(
     base_url: &str,
     clock: Box<dyn Clock>,
     call_timeout: Duration,
-) -> Arc<platform_api::session::SessionSource> {
+) -> platform_api::session::SessionSource {
     let client = platform_api::Client::new(
         &url::Url::parse(base_url).expect("harness url"),
         call_timeout,
@@ -34,9 +34,7 @@ fn sessions_with_call_timeout(
     .expect("client builds");
     let issuer = platform_api::assertion::AssertionIssuer::from_seed(&SEED, AUDIENCE)
         .expect("issuer builds");
-    Arc::new(platform_api::session::SessionSource::new(
-        client, issuer, clock,
-    ))
+    platform_api::session::SessionSource::new(client, issuer, clock)
 }
 
 /// A `Write` target the tracing subscriber fills, so a test can assert which classes were logged.
@@ -124,11 +122,11 @@ async fn an_operation_that_outlives_the_call_timeout_is_followed_on_one_connecti
     seed_live(&db, operation).await;
 
     let (feed_tx, mut feed_rx) = tokio::sync::mpsc::channel(64);
-    let sessions = sessions_with_call_timeout(
+    let sessions = Arc::new(source_with_call_timeout(
         &base_url,
         Box::new(platform_api::session::SystemClock),
         Duration::from_millis(500),
-    );
+    ));
     let (shutdown, task) = run_follower(OperationFollower::new(
         db.database.clone(),
         feed_tx,
@@ -170,4 +168,45 @@ async fn an_operation_that_outlives_the_call_timeout_is_followed_on_one_connecti
         !logged.contains("follow_frame_failed"),
         "no stream may break while keep-alives arrive:\n{logged}"
     );
+}
+
+/// The hook that runs after a session exchange is the one injectable point inside a follow. It
+/// panics once; the next scan has to open the operation again.
+#[tokio::test]
+async fn an_operation_whose_follow_panicked_is_followed_again() {
+    let (base_url, _state) = transient_exchange_harness();
+    let db = database().await;
+    let operation = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0021);
+    seed_live(&db, operation).await;
+
+    let panicked = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&panicked);
+    let sessions = source_with_call_timeout(
+        &base_url,
+        Box::new(platform_api::session::SystemClock),
+        Duration::from_secs(5),
+    )
+    .with_on_mint(Arc::new(move |_subject, _user| {
+        let first = !seen.swap(true, Ordering::SeqCst);
+        Box::pin(async move {
+            assert!(!first, "synthetic follow fault");
+        })
+    }));
+
+    let (feed_tx, mut feed_rx) = tokio::sync::mpsc::channel(64);
+    let (shutdown, task) = run_follower(OperationFollower::new(
+        db.database.clone(),
+        feed_tx,
+        Arc::new(sessions),
+    ));
+
+    let event = tokio::time::timeout(Duration::from_secs(20), feed_rx.recv()).await;
+    assert!(panicked.load(Ordering::SeqCst), "the fault was injected");
+    let event = event
+        .expect("a later scan follows the operation again")
+        .expect("the feed stays open");
+    assert!(event.status.is_terminal());
+
+    shutdown.send_replace(true);
+    task.await.expect("the follower joins");
 }

@@ -8,6 +8,10 @@ use telegram_persistence::dialogues::{
 };
 use telegram_persistence::test_support::TestDatabase;
 
+#[path = "support/worker.rs"]
+mod worker_support;
+use worker_support::never_stopped;
+
 const BOT: i64 = 42;
 const OWNER: i64 = 900_700_601;
 // `run_interaction_cleanup` has no injectable clock; it reads the real wall clock. A fixture
@@ -53,7 +57,7 @@ async fn worker_runs_cleanup_on_startup() {
     let (sender, receiver) = tokio::sync::mpsc::channel(1);
     drop(sender);
 
-    intake::run_worker(test.database.clone(), receiver, None).await;
+    intake::run_worker(test.database.clone(), receiver, None, never_stopped()).await;
 
     let dialogue = test
         .database

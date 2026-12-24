@@ -3,14 +3,13 @@
 //! The process lifecycle only: typed configuration, telemetry, the operator plane, the owned
 //! `telegram` schema applied to a configured database, and — since item 4 — the background
 //! workers (durable-queue sender and projection consumer) that the lifecycle starts through the
-//! background hook once its checks have passed. Nothing here contacts Telegram directly; every
+//! role's factory once its checks have passed. Nothing here contacts Telegram directly; every
 //! Bot API write goes through the durable queue.
 
 use std::process::ExitCode;
 
 use ratatoskr_telegram_dispatcher::build;
 use telegram_core::RuntimeRole;
-use telegram_http::{Background, PublicRoutes};
 
 const ROLE: RuntimeRole = RuntimeRole::Dispatcher;
 
@@ -21,8 +20,7 @@ async fn main() -> ExitCode {
         Some("check-schema") => return telegram_http::check_schema(ROLE).await,
         _ => {}
     }
-    // No public listener: the dispatcher sends, it does not receive. Its workers start through
-    // the background factory after validation and database preparation succeed.
-    telegram_http::run_with_background(ROLE, PublicRoutes::none(), Background::new(build::build))
-        .await
+    // No public listener: the dispatcher sends, it does not receive. Its workers start in the
+    // factory after validation and database preparation succeed.
+    telegram_http::run(ROLE, build::build).await
 }

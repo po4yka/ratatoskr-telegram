@@ -80,10 +80,54 @@ pub struct ShutdownOutcome {
     pub interrupted: bool,
 }
 
+/// Why a serving process started its shutdown sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopCause {
+    /// SIGTERM or SIGINT asked for it.
+    Signal,
+    /// A background worker ended on its own, so the process can no longer do its work.
+    WorkerStopped,
+}
+
+/// Serve until `signal` resolves or a background worker ends on its own, then run
+/// [`drain_and_close`]. `interrupt` ends the waiting of that sequence.
+pub async fn serve_until_stopped(
+    state: &RuntimeState,
+    config: &ShutdownConfig,
+    servers: Vec<Served>,
+    mut background: BackgroundRuntime,
+    signal: impl Future<Output = ()> + Send,
+    interrupt: impl Future<Output = ()> + Send,
+) -> StopCause {
+    // cancel-safe: `first_stopped` removes a worker only in the poll that returns it, and a signal
+    // that wins drops nothing but the wait. `biased` because a worker that ends in the same poll as
+    // the signal ended with the process, not before it.
+    let cause = tokio::select! {
+        biased;
+        () = signal => {
+            tracing::info!("a shutdown signal arrived");
+            StopCause::Signal
+        }
+        stopped = background.first_stopped() => {
+            state.mark_worker_stopped();
+            // The payload of a panic can quote private content, so only the fact is recorded.
+            tracing::error!(
+                worker = stopped.name,
+                panicked = stopped.panicked,
+                class = "background_worker_stopped",
+                "a background worker ended on its own; the process stops to be restarted",
+            );
+            StopCause::WorkerStopped
+        }
+    };
+    drain_and_close(state, config, servers, Some(background), interrupt).await;
+    cause
+}
+
 /// Steps 1–6 of the shutdown sequence. Every step exists because skipping it produces a specific
 /// observed failure.
 ///
-/// 1. A signal arrived. Open `telegram.shutdown`; log at INFO.
+/// 1. A signal arrived, or a background worker ended. Open `telegram.shutdown`; log at INFO.
 /// 2. [`RuntimeState::begin_draining`]. **Readiness returns 503 immediately. The listeners stay
 ///    open.** `telegram_readiness` drops to 0.
 /// 3. Sleep `drain_seconds`. Existing and brand-new requests still succeed. This is the window in
@@ -93,7 +137,7 @@ pub struct ShutdownOutcome {
 ///    bounded by `grace_seconds`.
 /// 5. If the grace window expires, log WARN and continue anyway. A deploy is never blocked by one
 ///    stuck request.
-/// 6. The caller flushes telemetry and exits 0.
+/// 6. The caller flushes telemetry and exits: `0` after a signal, `1` after a dead worker.
 ///
 /// `interrupt` is the second signal: when it resolves first, the sequence skips straight to step 6.
 /// `/health/live` answers 200 throughout.
@@ -112,7 +156,7 @@ pub async fn drain_and_close(
     );
 
     async move {
-        tracing::info!("a shutdown signal arrived; draining");
+        tracing::info!("draining");
         state.begin_draining();
         if let Some(background) = background.as_mut() {
             background.request_shutdown();
@@ -201,12 +245,10 @@ async fn wait_for_all(
 }
 
 /// Stop startup-created tasks when a later startup step fails.
-pub(crate) async fn abort_background(mut background: Option<BackgroundRuntime>) {
-    if let Some(background) = background.as_mut() {
-        background.request_shutdown();
-        background.abort_all();
-        background.join_all().await;
-    }
+pub(crate) async fn abort_background(mut background: BackgroundRuntime) {
+    background.request_shutdown();
+    background.abort_all();
+    background.join_all().await;
 }
 
 pub(crate) async fn abort_served(served: Option<Served>) {

@@ -6,7 +6,7 @@
 //! session source submissions use; the operation's owning Telegram user comes from its deep-link
 //! intent record, which every accepted capture wrote.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,7 +35,7 @@ pub struct OperationFollower {
     sessions: Arc<platform_api::session::SessionSource>,
     /// Operations currently owned by a child task. Durable binding state, not this set, decides
     /// whether a later scan may follow an operation again.
-    in_flight: Arc<tokio::sync::Mutex<HashSet<Uuid>>>,
+    in_flight: Arc<tokio::sync::Mutex<HashMap<Uuid, tokio::task::AbortHandle>>>,
 }
 
 impl OperationFollower {
@@ -66,7 +66,14 @@ impl OperationFollower {
             if *shutdown.borrow() || admission_closed.load(std::sync::atomic::Ordering::Acquire) {
                 break;
             }
-            while tasks.try_join_next().is_some() {}
+            while let Some(ended) = tasks.try_join_next() {
+                if ended.is_err_and(|error| error.is_panic()) {
+                    tracing::error!(
+                        class = "follow_panicked",
+                        "an operation follow panicked; a later scan follows it again",
+                    );
+                }
+            }
             self.scan_once(&mut tasks, &shutdown, &admission, &admission_closed)
                 .await;
             tokio::select! {
@@ -119,6 +126,9 @@ impl OperationFollower {
         }
 
         let mut inflight = self.in_flight.lock().await;
+        // The task itself is the evidence, not a cleanup it runs at its end: a follow that panicked
+        // runs none, and its operation would never be followed again by this process.
+        inflight.retain(|_, follow| !follow.is_finished());
         for operation_id in rows {
             let _admission = admission.read().await;
             if *shutdown.borrow() || admission_closed.load(std::sync::atomic::Ordering::Acquire) {
@@ -127,20 +137,19 @@ impl OperationFollower {
             if inflight.len() >= MAX_STREAMS {
                 break;
             }
-            if inflight.contains(&operation_id) {
+            if inflight.contains_key(&operation_id) {
                 continue;
             }
-            inflight.insert(operation_id);
             let follower = self.clone();
-            tasks.spawn(async move {
+            let follow = tasks.spawn(async move {
                 metrics::counter!(
                     telegram_telemetry::metrics::TELEGRAM_OPERATION_FOLLOWS_TOTAL,
                     "event" => "started",
                 )
                 .increment(1);
                 follower.follow_one(operation_id).await;
-                follower.in_flight.lock().await.remove(&operation_id);
             });
+            inflight.insert(operation_id, follow);
         }
     }
 

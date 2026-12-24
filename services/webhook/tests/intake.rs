@@ -27,6 +27,10 @@ use telegram_persistence::IdentityProfile;
 use telegram_persistence::test_support::TestDatabase;
 use tower::ServiceExt;
 
+#[path = "support/worker.rs"]
+mod worker_support;
+use worker_support::never_stopped;
+
 /// The synthetic bot identity every test uses.
 const BOT_ID: i64 = 700_100_200;
 
@@ -436,7 +440,13 @@ async fn an_admitted_update_is_processed_after_worker_restart() {
 
     let (restart_sender, restart_receiver) = tokio::sync::mpsc::channel(1);
     drop(restart_sender);
-    intake::run_worker(database.database.clone(), restart_receiver, None).await;
+    intake::run_worker(
+        database.database.clone(),
+        restart_receiver,
+        None,
+        never_stopped(),
+    )
+    .await;
 
     let state: String = sqlx::query("select state from telegram.updates where update_id = 4002")
         .fetch_one(database.pool())
@@ -568,7 +578,12 @@ async fn the_worker_settles_every_kind_it_classifies() {
 
     let database = fixture.database.database.clone();
     let receiver = std::mem::replace(&mut fixture.receiver, tokio::sync::mpsc::channel(1).1);
-    let worker = tokio::spawn(intake::run_worker(database, receiver, None));
+    let worker = tokio::spawn(intake::run_worker(
+        database,
+        receiver,
+        None,
+        never_stopped(),
+    ));
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         let pending: i64 = sqlx::query(

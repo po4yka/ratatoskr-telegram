@@ -525,6 +525,61 @@ fn a_listener_that_cannot_bind_exits_one() {
     );
 }
 
+/// A webhook without its public listener receives nothing, so a taken port refuses startup instead of
+/// leaving a process that reports itself ready.
+#[test]
+fn a_webhook_whose_public_port_is_taken_refuses_to_start() {
+    let harness = harness_bot_api();
+    let blob_root = tempfile::tempdir().expect("a temporary blob root");
+    let runtime = tokio::runtime::Runtime::new().expect("boot runtime");
+    let database = runtime
+        .block_on(async { telegram_persistence::test_support::TestDatabase::create().await })
+        .expect("a disposable database");
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("occupy a port");
+    let public_bind = taken.local_addr().expect("the occupied address");
+
+    let mut child = Command::new(built_binary("ratatoskr-telegram-webhook"))
+        .env("RATATOSKR__TELEMETRY__LOG_FORMAT", "pretty")
+        .env("RATATOSKR__ADMIN__BIND", "127.0.0.1:9486")
+        .env("RATATOSKR__WEBHOOK__BIND", public_bind.to_string())
+        .env("RATATOSKR__DATABASE__URL", database.url())
+        .env("RATATOSKR__BOT_API__BASE_URL", &harness.url)
+        .env("RATATOSKR__BOT_API__TOKEN", BOT_TOKEN)
+        .env("RATATOSKR__WEBHOOK__SECRET_TOKEN", SECRET_TOKEN)
+        .env("RATATOSKR__INGESTION__BLOB_ROOT", blob_root.path())
+        .env("RATATOSKR__ACCESS__OWNER_TELEGRAM_USER_ID", "700100200")
+        .env("RATATOSKR__PLATFORM__BASE_URL", "http://127.0.0.1:9463")
+        .env("RATATOSKR__PLATFORM__AUDIENCE", "ratatoskr-edge-test")
+        .env(
+            "RATATOSKR__PLATFORM__ASSERTION_SIGNING_KEY",
+            "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        )
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary must spawn");
+    let refused = wait_for_exit(&mut child, REFUSAL_TIMEOUT);
+    if refused.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let log = strip_ansi(&drain(child.stdout.take()));
+    runtime
+        .block_on(async { database.cleanup().await })
+        .expect("fixture cleanup");
+
+    let status = refused.expect("the webhook must exit on its own when refusing");
+    assert_eq!(status.code(), Some(1), "{log}");
+    assert!(
+        log.contains("the public listener could not bind"),
+        "the operator was not told which listener failed\n{log}"
+    );
+    assert!(
+        !log.contains("startup complete"),
+        "the process reported itself started without its public listener\n{log}"
+    );
+}
+
 #[test]
 fn the_dispatcher_boots_only_with_the_matching_notification_dependency() {
     const ADMIN_PORT: u16 = 9485;

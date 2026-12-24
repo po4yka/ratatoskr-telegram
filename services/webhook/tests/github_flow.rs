@@ -16,6 +16,10 @@ use sqlx::Row as _;
 use telegram_persistence::{IdentityProfile, test_support::TestDatabase};
 use tower::ServiceExt as _;
 
+#[path = "support/worker.rs"]
+mod worker_support;
+use worker_support::never_stopped;
+
 const BOT: i64 = 700_100_200;
 const OWNER: i64 = 900_700_601;
 const SECRET: &str = "webhook-secret-0123456789abcdef";
@@ -135,6 +139,7 @@ impl Fixture {
             intake.database.clone(),
             receiver,
             Some(CaptureContext::new(sessions, bot, blobs, 1024)),
+            never_stopped(),
         ));
         Self {
             database,

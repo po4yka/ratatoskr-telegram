@@ -26,6 +26,10 @@ use telegram_persistence::IdentityProfile;
 use telegram_persistence::test_support::TestDatabase;
 use tower::ServiceExt as _;
 
+#[path = "support/worker.rs"]
+mod worker_support;
+use worker_support::never_stopped;
+
 const BOT_ID: i64 = 700_100_200;
 const OWNER: i64 = 900_700_601;
 const SECRET: &str = "webhook-secret-0123456789abcdef";
@@ -231,6 +235,7 @@ impl Fixture {
             intake.database.clone(),
             receiver,
             Some(context),
+            never_stopped(),
         ));
         Self {
             database,

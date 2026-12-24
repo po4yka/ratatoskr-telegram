@@ -268,9 +268,8 @@ impl Database {
 /// The body of [`Database::apply_schema`], on one connection so the lock and the apply share a
 /// session.
 ///
-/// A free function taking `&mut PgConnection` by its named type: `PublicRoutes::build` is an async
-/// trait method, so a caller has to prove the future is `Send`, and that proof needs the executor's
-/// lifetime pinned rather than inferred at the call site (rust-lang/rust#100013, seen as
+/// A free function taking `&mut PgConnection` by its named type: a caller that spawns this has to
+/// prove the future is `Send`, and that proof needs the executor's lifetime pinned rather than inferred at the call site (rust-lang/rust#100013, seen as
 /// "implementation of `Executor` is not general enough").
 ///
 /// The file goes through `Executor::execute` and NOT `sqlx::raw_sql`, which trips the same bound.

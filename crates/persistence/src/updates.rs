@@ -116,17 +116,26 @@ impl Database {
 
     /// Claim the oldest eligible update, including processing interrupted past its lease.
     ///
+    /// Interrupted processing counts against the same bound as a deferred retry. An update that ends
+    /// its worker on every claim moves to `recovery_required` here, because no other code ran.
+    ///
     /// # Errors
     ///
     /// [`PersistenceError::Query`] if the claim fails.
     pub async fn claim_update(&self) -> Result<Option<PendingUpdate>, PersistenceError> {
         let row: Option<(i64, i64, String)> = sqlx::query_as(
-            "with pending as (
+            "with exhausted as (
+                 update telegram.updates
+                 set state = 'recovery_required', lease_expires_at = null
+                 where state = 'processing' and lease_expires_at <= now()
+                   and attempt_count >= $2
+             ), pending as (
                  select bot_id, update_id
                  from telegram.updates
                  where payload is not null
                    and ((state = 'accepted' and next_attempt_at <= now())
-                        or (state = 'processing' and lease_expires_at <= now()))
+                        or (state = 'processing' and lease_expires_at <= now()
+                            and attempt_count < $2))
                  order by next_attempt_at, received_at, bot_id, update_id
                  for update skip locked
                  limit 1
@@ -140,6 +149,7 @@ impl Database {
              returning updates.bot_id, updates.update_id, updates.payload::text",
         )
         .bind(UPDATE_LEASE_SECS)
+        .bind(UPDATE_RECOVERY_ATTEMPTS)
         .fetch_optional(&self.pool)
         .await
         .map_err(PersistenceError::Query)?;

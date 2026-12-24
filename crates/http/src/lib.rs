@@ -19,6 +19,7 @@
 //! |---|---|
 //! | `0` | Clean start and clean shutdown |
 //! | `1` | Runtime startup failure: telemetry initialisation, or a listener that could not bind |
+//! | `1` | A background worker ended without a shutdown request |
 //! | `78` | `EX_CONFIG` — the configuration is unreadable or invalid; nothing was bound |
 
 mod admin;
@@ -27,6 +28,7 @@ mod lifecycle;
 mod public;
 mod shutdown;
 
+use std::future::Future;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -38,8 +40,10 @@ use tracing::field::Empty;
 pub use crate::admin::admin_router;
 pub use crate::identity::identity_binding_hook;
 pub use crate::lifecycle::{Check, CheckName, CheckReason, CheckState, RuntimeState};
-pub use crate::public::{Background, BackgroundRuntime, PublicContext, PublicRoutes};
-pub use crate::shutdown::{Served, ShutdownOutcome, drain_and_close, serve};
+pub use crate::public::{BackgroundRuntime, PublicContext, RoleRuntime};
+pub use crate::shutdown::{
+    Served, ShutdownOutcome, StopCause, drain_and_close, serve, serve_until_stopped,
+};
 
 /// How often the database prober asks whether the dependency is still there.
 ///
@@ -50,7 +54,7 @@ const DATABASE_PROBE_INTERVAL: Duration = Duration::from_secs(5);
 struct RunningTasks {
     admin: Served,
     public: Option<Served>,
-    background: Option<BackgroundRuntime>,
+    background: BackgroundRuntime,
     prober: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -70,30 +74,20 @@ struct RunningTasks {
 ///    binds, so a process never reports itself ready with an unverified or unprepared dependency.
 ///    Both roles write through the pool (the webhook admits updates, the dispatcher delivers), so
 ///    both REFUSE to start when that fails.
-/// 5. Build and bind the public listener through `public_routes`, when the role brings one. A failed
-///    build or bind logs at ERROR, runs the standard cleanup, and exits `1`.
+/// 5. Call `build`, which assembles the role's public router and starts its workers, then bind the
+///    public listener when the role has one. A failed build or bind logs at ERROR, runs the standard
+///    cleanup, and exits `1`.
 /// 6. Bind the admin listener. On failure log at ERROR and exit `1`.
 /// 7. [`RuntimeState::mark_startup_complete`] — readiness flips to 200.
-/// 8. Serve until SIGTERM or SIGINT, then [`drain_and_close`].
-/// 9. Stop the prober, close the pool, `TelemetryGuard::shutdown()`; exit `0`.
-pub async fn run(role: telegram_core::RuntimeRole, public_routes: PublicRoutes) -> ExitCode {
-    run_with_background(role, public_routes, Background::none()).await
-}
-
-/// The full lifecycle with one addition over [`run`]: a background factory that spawns this
-/// role's long-lived workers after the configuration is validated and the database is prepared,
-/// and before any listener binds. A failed factory is the standard startup failure — logged once
-/// inside the startup span, everything closed, exit `1`. Roles without background workers pass
-/// [`Background::none`], which makes this byte-identical to [`run`].
-///
-/// # Errors
-///
-/// Never returns an error; failures are the documented exit codes.
-pub async fn run_with_background(
-    role: telegram_core::RuntimeRole,
-    public_routes: PublicRoutes,
-    background: Background,
-) -> ExitCode {
+/// 8. Serve until SIGTERM or SIGINT, or until a background worker ends on its own
+///    ([`serve_until_stopped`]), then [`drain_and_close`].
+/// 9. Stop the prober, close the pool, `TelemetryGuard::shutdown()`; exit `0` after a signal and `1`
+///    after a dead worker, so that the service manager starts a new process.
+pub async fn run<F, Fut>(role: telegram_core::RuntimeRole, build: F) -> ExitCode
+where
+    F: FnOnce(PublicContext) -> Fut,
+    Fut: Future<Output = Result<RoleRuntime, TelegramError>>,
+{
     let config = match telegram_core::config::load(role) {
         Ok(config) => Arc::new(config),
         Err(error) => {
@@ -136,36 +130,28 @@ pub async fn run_with_background(
         return ExitCode::FAILURE;
     }
 
-    // The role's background workers start here, on prepared ground: their factory sees the same
-    // context a public-router factory would, and its failure takes the identical cleanup path.
-    let background_context = public_context(&config, database.as_ref(), &runtime);
-    let mut background_runtime =
-        match start_optional_background(&background, background_context, &startup).await {
-            Ok(runtime) => runtime,
-            Err(error) => {
-                error.log();
+    // The role's router and workers come from its factory, on prepared ground. The factory runs
+    // inside the startup span so its failures carry the same fields as every other startup record.
+    let context = public_context(&config, database.as_ref(), &runtime);
+    let RoleRuntime { public, background } = match startup.in_scope(|| build(context)).await {
+        Ok(assembled) => assembled,
+        Err(error) => {
+            error.log();
+            close_database(database.as_ref()).await;
+            guard.shutdown();
+            return ExitCode::FAILURE;
+        }
+    };
+    let public = match public {
+        None => None,
+        Some(router) => {
+            let Some(served) = startup.in_scope(|| bind_public(&config, router)).await else {
+                shutdown::abort_background(background).await;
                 close_database(database.as_ref()).await;
                 guard.shutdown();
                 return ExitCode::FAILURE;
-            }
-        };
-
-    // The public listener comes from the role. Its factory runs inside the startup span so its
-    // failures carry the same fields as every other startup record.
-    let public = match public_routes.take() {
-        None => None,
-        Some(build) => {
-            let context = public_context(&config, database.as_ref(), &runtime);
-            match start_public(build, context, &startup, &config).await {
-                Ok(served) => served,
-                Err(error) => {
-                    error.log();
-                    shutdown::abort_background(background_runtime.take()).await;
-                    close_database(database.as_ref()).await;
-                    guard.shutdown();
-                    return ExitCode::FAILURE;
-                }
-            }
+            };
+            Some(served)
         }
     };
 
@@ -174,10 +160,8 @@ pub async fn run_with_background(
         .await
     else {
         shutdown::abort_served(public).await;
-        shutdown::abort_background(background_runtime.take()).await;
-        if let Some(database) = database.as_ref() {
-            database.close().await;
-        }
+        shutdown::abort_background(background).await;
+        close_database(database.as_ref()).await;
         guard.shutdown();
         return ExitCode::FAILURE;
     };
@@ -194,10 +178,10 @@ pub async fn run_with_background(
     let running = RunningTasks {
         admin,
         public,
-        background: background_runtime,
+        background,
         prober,
     };
-    serve_until_signal(
+    serve_and_tear_down(
         &runtime,
         &config.shutdown,
         running,
@@ -239,25 +223,25 @@ fn record_startup_complete(
     });
 }
 
-/// Serve until SIGTERM or SIGINT, then run the documented teardown in its documented order:
+/// Serve until something stops the process, then run the documented teardown in its documented order:
 /// drain listeners, stop the prober, close the pool after the grace window, shut telemetry down.
-async fn serve_until_signal(
+async fn serve_and_tear_down(
     runtime: &Arc<RuntimeState>,
     shutdown_config: &telegram_core::config::ShutdownConfig,
     running: RunningTasks,
     database: Option<&telegram_persistence::Database>,
     guard: telegram_telemetry::TelemetryGuard,
 ) -> ExitCode {
-    shutdown::signal().await;
     let mut servers = vec![running.admin];
     if let Some(public) = running.public {
         servers.push(public);
     }
-    drain_and_close(
+    let cause = serve_until_stopped(
         runtime,
         shutdown_config,
         servers,
         running.background,
+        shutdown::signal(),
         shutdown::signal(),
     )
     .await;
@@ -270,7 +254,10 @@ async fn serve_until_signal(
     // kept its connection for its whole life.
     close_database(database).await;
     guard.shutdown();
-    ExitCode::SUCCESS
+    match cause {
+        StopCause::Signal => ExitCode::SUCCESS,
+        StopCause::WorkerStopped => ExitCode::FAILURE,
+    }
 }
 
 /// `<binary> check-config`: load and validate without binding anything; write the effective
@@ -334,45 +321,6 @@ pub async fn check_schema(role: telegram_core::RuntimeRole) -> ExitCode {
     }
 }
 
-/// The single INFO line that says what the process actually believes, and the one non-fatal
-/// warning. Safe by type: `SecretString` has no `Display` and renders as `[REDACTED]`.
-///
-/// Start the role's background workers inside the startup span. The factory's error propagates;
-/// the caller owns the standard cleanup.
-async fn start_background(
-    background: &Background,
-    context: PublicContext,
-    startup: &tracing::Span,
-) -> Result<BackgroundRuntime, TelegramError> {
-    startup.in_scope(|| background.call(context)).await
-}
-
-async fn start_optional_background(
-    background: &Background,
-    context: PublicContext,
-    startup: &tracing::Span,
-) -> Result<Option<BackgroundRuntime>, TelegramError> {
-    if background.is_present() {
-        start_background(background, context, startup)
-            .await
-            .map(Some)
-    } else {
-        Ok(None)
-    }
-}
-
-/// Build and bind the public listener inside the startup span. The factory's or bind's error
-/// propagates; the caller owns the standard cleanup.
-async fn start_public(
-    build: crate::public::PublicBuild,
-    context: PublicContext,
-    startup: &tracing::Span,
-    config: &telegram_core::TelegramConfig,
-) -> Result<Option<Served>, TelegramError> {
-    let router = startup.in_scope(|| build(context)).await?;
-    Ok(startup.in_scope(|| bind_public(config, router)).await)
-}
-
 /// Close the pool behind an optional database handle, once its work is done or abandoned.
 async fn close_database(database: Option<&telegram_persistence::Database>) {
     if let Some(database) = database {
@@ -380,6 +328,8 @@ async fn close_database(database: Option<&telegram_persistence::Database>) {
     }
 }
 
+/// The single INFO line that says what the process actually believes, and the one non-fatal
+/// warning. Safe by type: `SecretString` has no `Display` and renders as `[REDACTED]`.
 fn announce(config: &telegram_core::TelegramConfig) {
     tracing::info!(
         config = ?config,

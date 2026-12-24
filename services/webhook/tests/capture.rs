@@ -34,6 +34,10 @@ use telegram_persistence::IdentityProfile;
 use telegram_persistence::test_support::TestDatabase;
 use tower::ServiceExt;
 
+#[path = "support/worker.rs"]
+mod worker_support;
+use worker_support::never_stopped;
+
 const BOT_ID: i64 = 700_100_200;
 const OWNER_TELEGRAM_USER_ID: i64 = 900_700_601;
 const SECRET: &str = "webhook-secret-0123456789abcdef";
@@ -274,6 +278,7 @@ impl Fixture {
             fixture.database.database.clone(),
             receiver,
             Some(context),
+            never_stopped(),
         ));
         let _ = platform_state; // the harness state is asserted through the returned Arc
         fixture

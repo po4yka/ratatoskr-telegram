@@ -200,6 +200,59 @@ fn recoverable_update_dead_letters_after_bounded_attempts() {
     });
 }
 
+/// Processing that never reports back is bounded like processing that does: an update that takes its
+/// worker down on every claim must not restart the process for ever.
+#[test]
+fn an_update_whose_processing_is_always_interrupted_stops_after_the_bound() {
+    const BOT_ID: i64 = 700_100_200;
+    const UPDATE_ID: i64 = 45;
+
+    let runtime = tokio::runtime::Runtime::new().expect("test runtime");
+    runtime.block_on(async {
+        let test = database().await;
+        let db = &test.database;
+        db.record_update(&admitted(BOT_ID, UPDATE_ID))
+            .await
+            .expect("the update is admitted");
+        let expire_lease = || async {
+            sqlx::query(
+                "update telegram.updates set lease_expires_at = now() - interval '1 second'
+                 where bot_id = $1 and update_id = $2 and state = 'processing'",
+            )
+            .bind(BOT_ID)
+            .bind(UPDATE_ID)
+            .execute(db.pool())
+            .await
+            .expect("the lease expires");
+        };
+
+        for _ in 0..8 {
+            let claimed = db.claim_update().await.expect("the claim succeeds");
+            assert!(claimed.is_some(), "each bounded attempt is claimable");
+            expire_lease().await;
+        }
+        db.record_update(&admitted(BOT_ID, UPDATE_ID + 1))
+            .await
+            .expect("a later update is admitted");
+        let next = db.claim_update().await.expect("the next claim succeeds");
+
+        let (state, payload_retained): (String, bool) = sqlx::query_as(
+            "select state, payload is not null from telegram.updates
+             where bot_id = $1 and update_id = $2",
+        )
+        .bind(BOT_ID)
+        .bind(UPDATE_ID)
+        .fetch_one(db.pool())
+        .await
+        .expect("the interrupted row");
+        test.cleanup().await.expect("cleanup");
+
+        assert_eq!(next.map(|pending| pending.update_id), Some(UPDATE_ID + 1));
+        assert_eq!(state, "recovery_required");
+        assert!(payload_retained, "the payload stays for inspection");
+    });
+}
+
 /// An admitted row starts accepted with kind and receipt time recorded; settlement moves it to a
 /// terminal state with a settle time.
 #[test]

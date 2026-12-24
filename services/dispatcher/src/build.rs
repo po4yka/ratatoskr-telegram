@@ -19,7 +19,7 @@ use secrecy::ExposeSecret as _;
 use telegram_core::Subsystem;
 use telegram_core::TelegramError;
 use telegram_core::config::DispatcherConfig;
-use telegram_http::{BackgroundRuntime, PublicContext};
+use telegram_http::{BackgroundRuntime, PublicContext, RoleRuntime};
 use telegram_persistence::Database;
 
 use crate::outbound::clock::{Clock, SystemClock};
@@ -71,11 +71,11 @@ impl DispatcherRuntime {
         background
     }
 
-    fn spawn_owned<F>(&mut self, worker: F)
+    fn spawn_owned<F>(&mut self, name: &'static str, worker: F)
     where
         F: std::future::Future<Output = ()> + Send + 'static,
     {
-        self.background.spawn(worker);
+        self.background.spawn(name, worker);
     }
 }
 
@@ -86,7 +86,7 @@ impl DispatcherRuntime {
 /// A [`TelegramError::Internal`] labelled `http` when the prepared database is somehow absent —
 /// unreachable behind validation V15 — or `bot_api` when the client stack cannot be built.
 ///
-pub async fn build(context: PublicContext) -> Result<BackgroundRuntime, TelegramError> {
+pub async fn build(context: PublicContext) -> Result<RoleRuntime, TelegramError> {
     let database = context.database.ok_or_else(|| {
         TelegramError::internal(
             Subsystem::Http,
@@ -141,19 +141,25 @@ pub async fn build(context: PublicContext) -> Result<BackgroundRuntime, Telegram
     );
 
     let notification_shutdown = runtime.background.cancel_receiver();
-    runtime.spawn_owned(crate::notifications::supervise_until_shutdown(
-        context.config.notification_bus.clone(),
-        database.clone(),
-        bot_id,
-        Arc::clone(&context.runtime),
-        notification_shutdown,
-    ));
+    runtime.spawn_owned(
+        "notification_consumer",
+        crate::notifications::supervise_until_shutdown(
+            context.config.notification_bus.clone(),
+            database.clone(),
+            bot_id,
+            Arc::clone(&context.runtime),
+            notification_shutdown,
+        ),
+    );
 
     tracing::info!(
         feed_capacity = PROJECTION_FEED_CAPACITY,
         "dispatcher workers started",
     );
-    Ok(runtime.into_background_runtime())
+    Ok(RoleRuntime {
+        public: None,
+        background: runtime.into_background_runtime(),
+    })
 }
 
 /// Assemble the workers over prepared components and spawn them. Exposed so tests can drive the
@@ -205,28 +211,33 @@ pub fn spawn_runtime_with(
 
     let (feed, receiver) = tokio::sync::mpsc::channel(PROJECTION_FEED_CAPACITY);
     let (cancel, shutdown) = tokio::sync::watch::channel(false);
-    let mut background = BackgroundRuntime::from_tasks(cancel, Vec::new());
+    let mut background = BackgroundRuntime::new(cancel);
     let sender_admission = background.admission_fence();
     let sender_admission_closed = background.admission_closed();
-    background.spawn(sender_until_shutdown(
-        sender,
-        config.poll_idle_ms,
-        shutdown.clone(),
-        sender_admission,
-        sender_admission_closed,
-    ));
-    background.spawn(consume_until_shutdown(consumer, receiver, shutdown.clone()));
+    background.spawn(
+        "sender",
+        sender_until_shutdown(
+            sender,
+            config.poll_idle_ms,
+            shutdown.clone(),
+            sender_admission,
+            sender_admission_closed,
+        ),
+    );
+    background.spawn(
+        "projection_consumer",
+        consume_until_shutdown(consumer, receiver, shutdown.clone()),
+    );
     let follower = sessions.map(|sessions| {
         crate::follow::OperationFollower::new(database.clone(), feed.clone(), sessions)
     });
     if let Some(follower) = follower {
         let follower_admission = background.admission_fence();
         let follower_admission_closed = background.admission_closed();
-        background.spawn(follower.run_until_shutdown(
-            shutdown,
-            follower_admission,
-            follower_admission_closed,
-        ));
+        background.spawn(
+            "operation_follower",
+            follower.run_until_shutdown(shutdown, follower_admission, follower_admission_closed),
+        );
     }
     DispatcherRuntime {
         projection_feed: feed,

@@ -1,27 +1,20 @@
-//! The optional public listener a role may bring, and the seam that keeps one lifecycle for both.
+//! The seam between one lifecycle and two roles: what a role's factory receives and what it hands back.
 //!
-//! A role either serves updates or it does not. The dispatcher passes [`PublicRoutes::none`]; the
-//! webhook passes a factory that receives the validated configuration and the prepared database
-//! and returns a router — or a [`TelegramError`], which becomes the standard startup failure:
-//! logged once at the boundary, everything that opened gets closed, exit `1`.
+//! The factory receives the validated configuration and the prepared database and returns a
+//! [`RoleRuntime`] — or a [`telegram_core::TelegramError`], which becomes the standard startup
+//! failure: logged once at the boundary, everything that opened gets closed, exit `1`.
 
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Poll;
 
 use axum::Router;
 use telegram_core::TelegramConfig;
-use telegram_core::TelegramError;
 use telegram_persistence::Database;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-
-/// A boxed future so the trait-object seam stays `Send` end to end.
-pub(super) type BuildFuture = Pin<Box<dyn Future<Output = Result<Router, TelegramError>> + Send>>;
-
-/// The boxed factory [`crate::start_public`] drives during startup.
-pub(super) type PublicBuild = Box<dyn FnOnce(PublicContext) -> BuildFuture + Send>;
 
 /// What a route factory receives: the whole validated configuration and, when one was configured
 /// and reached, the database handle. The factory owns every further decision.
@@ -37,46 +30,30 @@ pub struct PublicContext {
     pub runtime: Arc<crate::RuntimeState>,
 }
 
-/// The public-router factory, or the deliberate absence of one.
-pub struct PublicRoutes {
-    build: Option<Box<dyn FnOnce(PublicContext) -> BuildFuture + Send>>,
+/// What a role's factory assembled: the router it serves, when it serves one, and every worker it
+/// started. Both go to the shared lifecycle together, so a role cannot start a worker the lifecycle
+/// does not watch.
+#[derive(Debug)]
+pub struct RoleRuntime {
+    /// The public router. The dispatcher sends and does not receive, so it has none.
+    pub public: Option<Router>,
+    /// The role's workers.
+    pub background: BackgroundRuntime,
 }
 
-impl std::fmt::Debug for PublicRoutes {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // The factory is an opaque closure; whether one is present is the only honest fact.
-        formatter
-            .debug_struct("PublicRoutes")
-            .field("build", &self.build.is_some())
-            .finish()
-    }
+/// One owned worker task and the name the log gives it.
+struct Worker {
+    name: &'static str,
+    task: JoinHandle<()>,
 }
 
-impl PublicRoutes {
-    /// No public listener. The dispatcher's answer until its own plan item needs one.
-    #[must_use]
-    pub fn none() -> Self {
-        Self { build: None }
-    }
-
-    /// A factory that builds the public router during startup.
-    #[must_use]
-    pub fn new<F, Fut>(build: F) -> Self
-    where
-        F: FnOnce(PublicContext) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<Router, TelegramError>> + Send + 'static,
-    {
-        Self {
-            build: Some(Box::new(move |context| Box::pin(build(context)))),
-        }
-    }
-
-    /// Consumes the factory, if there is one. The lifecycle calls it exactly once, at the point
-    /// where a failed build can still be cleaned up by the standard path.
-    #[must_use]
-    pub(super) fn take(self) -> Option<Box<dyn FnOnce(PublicContext) -> BuildFuture + Send>> {
-        self.build
-    }
+/// A worker that ended while the process still needed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StoppedWorker {
+    /// The name it was registered under.
+    pub(crate) name: &'static str,
+    /// Whether it panicked rather than returned.
+    pub(crate) panicked: bool,
 }
 
 /// The owned background tasks a role starts.
@@ -88,31 +65,19 @@ pub struct BackgroundRuntime {
     cancel: watch::Sender<bool>,
     admission: Arc<tokio::sync::RwLock<()>>,
     admission_closed: Arc<AtomicBool>,
-    tasks: Vec<JoinHandle<()>>,
+    tasks: Vec<Worker>,
     shutdown_started: bool,
 }
 
 impl BackgroundRuntime {
-    /// Create one owned runtime around a supervisor task.
+    /// Create one owned runtime with no worker yet. `cancel` is the root cancellation state.
     #[must_use]
-    pub fn new(cancel: watch::Sender<bool>, supervisor: JoinHandle<()>) -> Self {
+    pub fn new(cancel: watch::Sender<bool>) -> Self {
         Self {
             cancel,
             admission: Arc::new(tokio::sync::RwLock::new(())),
             admission_closed: Arc::new(AtomicBool::new(false)),
-            tasks: vec![supervisor],
-            shutdown_started: false,
-        }
-    }
-
-    /// Create one owned runtime from all of its direct worker handles.
-    #[must_use]
-    pub fn from_tasks(cancel: watch::Sender<bool>, tasks: Vec<JoinHandle<()>>) -> Self {
-        Self {
-            cancel,
-            admission: Arc::new(tokio::sync::RwLock::new(())),
-            admission_closed: Arc::new(AtomicBool::new(false)),
-            tasks,
+            tasks: Vec::new(),
             shutdown_started: false,
         }
     }
@@ -126,9 +91,9 @@ impl BackgroundRuntime {
         self.admission_closed.store(true, Ordering::Release);
         self.cancel.send_replace(true);
         let admission = Arc::clone(&self.admission);
-        self.tasks.push(tokio::spawn(async move {
+        self.spawn("admission_fence", async move {
             let _exclusive = admission.write().await;
-        }));
+        });
     }
 
     /// Subscribe a newly registered worker to the same root cancellation state.
@@ -155,12 +120,43 @@ impl BackgroundRuntime {
         self.tasks.len()
     }
 
-    /// Register one directly owned worker task.
-    pub fn spawn<F>(&mut self, worker: F)
+    /// Register one directly owned worker task. `name` is what a log line calls it when it ends on
+    /// its own.
+    pub fn spawn<F>(&mut self, name: &'static str, worker: F)
     where
         F: Future<Output = ()> + Send + 'static,
     {
-        self.tasks.push(tokio::spawn(worker));
+        self.tasks.push(Worker {
+            name,
+            task: tokio::spawn(worker),
+        });
+    }
+
+    /// Resolves when any worker ends, and forgets that worker so a later join does not wait for it
+    /// again. Pending forever while every worker runs, and for a runtime that has none.
+    pub(crate) async fn first_stopped(&mut self) -> StoppedWorker {
+        std::future::poll_fn(|context| {
+            let stopped = self
+                .tasks
+                .iter_mut()
+                .enumerate()
+                .find_map(
+                    |(index, worker)| match Pin::new(&mut worker.task).poll(context) {
+                        Poll::Ready(result) => {
+                            Some((index, result.is_err_and(|error| error.is_panic())))
+                        }
+                        Poll::Pending => None,
+                    },
+                );
+            match stopped {
+                Some((index, panicked)) => Poll::Ready(StoppedWorker {
+                    name: self.tasks.swap_remove(index).name,
+                    panicked,
+                }),
+                None => Poll::Pending,
+            }
+        })
+        .await
     }
 
     /// Wait until every worker has completed after cancellation was requested.
@@ -169,14 +165,14 @@ impl BackgroundRuntime {
     }
 
     pub(crate) fn abort_all(&mut self) {
-        for task in &self.tasks {
-            task.abort();
+        for worker in &self.tasks {
+            worker.task.abort();
         }
     }
 
     pub(crate) async fn join_all(&mut self) {
-        for task in &mut self.tasks {
-            let _ = task.await;
+        for worker in &mut self.tasks {
+            let _ = (&mut worker.task).await;
         }
     }
 }
@@ -187,66 +183,5 @@ impl std::fmt::Debug for BackgroundRuntime {
             .debug_struct("BackgroundRuntime")
             .field("tasks", &self.tasks.len())
             .finish_non_exhaustive()
-    }
-}
-
-/// A boxed future for a background factory.
-type BackgroundFuture =
-    Pin<Box<dyn Future<Output = Result<BackgroundRuntime, TelegramError>> + Send>>;
-
-/// The background-worker factory a role may bring. It returns every long-lived task to the shared
-/// lifecycle; no worker is detached. A failed factory is the standard startup failure: logged once
-/// at the boundary, everything that opened gets closed, exit `1`.
-pub struct Background {
-    build: Option<Box<dyn Fn(PublicContext) -> BackgroundFuture + Send + Sync>>,
-}
-
-impl std::fmt::Debug for Background {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // The factory is an opaque closure; whether one is present is the only honest fact.
-        formatter
-            .debug_struct("Background")
-            .field("build", &self.build.is_some())
-            .finish()
-    }
-}
-
-impl Background {
-    /// No background workers.
-    #[must_use]
-    pub fn none() -> Self {
-        Self { build: None }
-    }
-
-    /// A factory that assembles this role's owned background runtime during startup.
-    #[must_use]
-    pub fn new<F, Fut>(build: F) -> Self
-    where
-        F: Fn(PublicContext) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<BackgroundRuntime, TelegramError>> + Send + 'static,
-    {
-        Self {
-            build: Some(Box::new(move |context| Box::pin(build(context)))),
-        }
-    }
-
-    /// Whether a factory was supplied, so the lifecycle knows whether the step applies.
-    #[must_use]
-    pub(super) fn is_present(&self) -> bool {
-        self.build.is_some()
-    }
-
-    /// Run the factory inside the caller's span. The context hands over clones of the shared
-    /// configuration and database handle, so the lifecycle keeps its own.
-    pub(super) fn call(&self, context: PublicContext) -> BackgroundFuture {
-        if let Some(build) = &self.build {
-            build(context)
-        } else {
-            let (cancel, _cancelled) = watch::channel(false);
-            Box::pin(std::future::ready(Ok(BackgroundRuntime::from_tasks(
-                cancel,
-                Vec::new(),
-            ))))
-        }
     }
 }
