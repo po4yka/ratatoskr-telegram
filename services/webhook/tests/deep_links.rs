@@ -15,6 +15,10 @@ use telegram_persistence::interaction_tokens::{
 use telegram_persistence::test_support::TestDatabase;
 use tower::ServiceExt as _;
 
+#[path = "support/worker.rs"]
+mod worker_support;
+use worker_support::never_stopped;
+
 const BOT: i64 = 700_100_200;
 const OWNER: i64 = 900_700_601;
 const FOREIGN: i64 = 900_700_602;
@@ -137,6 +141,7 @@ async fn valid_start_token_is_consumed_but_replay_and_foreign_scope_release_noth
         database.database.clone(),
         receiver,
         None,
+        never_stopped(),
     ));
 
     deliver(&app, start_message(40_001, FOREIGN, &token)).await;

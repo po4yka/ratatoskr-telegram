@@ -7,8 +7,8 @@
 //! or chat — unless an already-accepted capture still needs its local projection, in which case
 //! the durable payload remains processable. Settlement failures are logged by safe class.
 //!
-//! The task is detached by design: after the shutdown grace window closes, queued-but-unprocessed
-//! items remain processable in the database rather than silently gone.
+//! The process lifecycle owns the task. After a shutdown request it finishes the update in hand and
+//! claims no other; what is still accepted stays processable in the database for the next process.
 
 mod attachment;
 mod capture_run;
@@ -72,15 +72,17 @@ impl CaptureContext {
     }
 }
 
-/// Drain the queue forever. Spawned once per process; aborted only by process exit.
+/// Claim and process updates until `shutdown` is raised or every admission handle is gone. Spawned
+/// once per process and owned by its lifecycle, which stops the process if this ever returns early.
 pub async fn run_worker(
     database: Database,
     mut receiver: tokio::sync::mpsc::Receiver<QueuedUpdate>,
     capture_context: Option<CaptureContext>,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
     run_interaction_cleanup(&database).await;
     let mut next_cleanup = tokio::time::Instant::now() + INTERACTION_CLEANUP_INTERVAL;
-    loop {
+    while !*shutdown.borrow() {
         let monotonic_now = tokio::time::Instant::now();
         if monotonic_now >= next_cleanup {
             run_interaction_cleanup(&database).await;
@@ -115,11 +117,16 @@ pub async fn run_worker(
                 }
             },
             Ok(None) => {
-                // cancel-safe: `mpsc::Receiver::recv` and `sleep_until` do not lose state when
-                // the other branch wins. Database transactions never appear inside this select.
+                // cancel-safe: `mpsc::Receiver::recv`, `watch::Receiver::changed` and `sleep_until`
+                // do not lose state when another branch wins. Database transactions never appear inside this select.
                 tokio::select! {
                     item = receiver.recv() => {
                         if item.is_none() {
+                            return;
+                        }
+                    }
+                    result = shutdown.changed() => {
+                        if result.is_err() {
                             break;
                         }
                     }
@@ -133,6 +140,9 @@ pub async fn run_worker(
             }
         }
     }
+    // The listener stays open through the drain window, and a closed queue would make it answer 503.
+    // Each hint is dropped: the admitted row waits in the database for the next process.
+    while receiver.recv().await.is_some() {}
 }
 
 async fn run_interaction_cleanup(database: &Database) {

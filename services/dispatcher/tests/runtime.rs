@@ -180,16 +180,19 @@ async fn shutdown_fence_wins_before_a_new_claim() {
     );
     let (_wake_tx, wake_rx) = tokio::sync::mpsc::channel::<()>(1);
     let (cancel, shutdown_rx) = tokio::sync::watch::channel(false);
-    let mut background = telegram_http::BackgroundRuntime::from_tasks(cancel, Vec::new());
+    let mut background = telegram_http::BackgroundRuntime::new(cancel);
     let admission = background.admission_fence();
     let admission_closed = background.admission_closed();
-    background.spawn(sender.run_until_shutdown(
-        wake_rx,
-        Duration::from_hours(1),
-        shutdown_rx,
-        admission,
-        admission_closed,
-    ));
+    background.spawn(
+        "sender",
+        sender.run_until_shutdown(
+            wake_rx,
+            Duration::from_hours(1),
+            shutdown_rx,
+            admission,
+            admission_closed,
+        ),
+    );
     background.request_shutdown();
     background.join().await;
 
@@ -251,15 +254,18 @@ async fn production_runtime_owns_all_four_worker_roles() {
     let process_state = Arc::new(telegram_http::RuntimeState::new(
         telegram_core::RuntimeRole::Dispatcher,
     ));
-    let mut background =
-        ratatoskr_telegram_dispatcher::build::build(telegram_http::PublicContext {
-            config: Arc::new(config),
-            database: Some(db.database.clone()),
-            runtime: process_state,
-        })
-        .await
-        .expect("production composition builds");
+    let telegram_http::RoleRuntime {
+        public,
+        mut background,
+    } = ratatoskr_telegram_dispatcher::build::build(telegram_http::PublicContext {
+        config: Arc::new(config),
+        database: Some(db.database.clone()),
+        runtime: process_state,
+    })
+    .await
+    .expect("production composition builds");
 
+    assert!(public.is_none(), "the dispatcher serves no public listener");
     assert_eq!(
         background.task_count(),
         4,

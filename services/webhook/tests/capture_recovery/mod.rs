@@ -262,6 +262,7 @@ async fn persistent_capture_projection_fault_does_not_starve_later_update() {
         fixture.database.database.clone(),
         receiver,
         Some(context),
+        never_stopped(),
     ));
     sqlx::query(
         "create function telegram.reject_persistent_capture_ack_for_test() returns trigger

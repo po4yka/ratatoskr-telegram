@@ -8,7 +8,6 @@
 use std::process::ExitCode;
 
 use telegram_core::RuntimeRole;
-use telegram_http::PublicRoutes;
 
 const ROLE: RuntimeRole = RuntimeRole::Webhook;
 
@@ -26,9 +25,5 @@ async fn main() -> ExitCode {
         Some(_) => return ratatoskr_telegram_webhook::assertion_key_command::usage(),
         None => {}
     }
-    telegram_http::run(
-        ROLE,
-        PublicRoutes::new(ratatoskr_telegram_webhook::intake::build),
-    )
-    .await
+    telegram_http::run(ROLE, ratatoskr_telegram_webhook::intake::build).await
 }

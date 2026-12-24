@@ -3,26 +3,25 @@
 //! The lifecycle calls [`build`] once, after the database is prepared and before any listener
 //! binds. It learns the bot identity with `get_me` — a webhook that cannot name its bot cannot key
 //! its deduplication table, so the failure refuses startup — spawns the processing worker, and
-//! hands back the admission router.
+//! hands both the admission router and the worker to the lifecycle.
 
 use std::path::Path;
 use std::time::Duration;
 
-use axum::Router;
 use telegram_core::{Subsystem, TelegramError};
-use telegram_http::PublicContext;
+use telegram_http::{BackgroundRuntime, PublicContext, RoleRuntime};
 use telegram_persistence::IdentityProfile;
 
 use crate::intake::{self, Intake, IntakeSettings};
 
-/// Build the public router for this process, or refuse startup.
+/// Build the public router and the processing worker of this process, or refuse startup.
 ///
 /// # Errors
 ///
 /// A [`TelegramError::Internal`] labelled `bot_api` when the client stack cannot be built or
 /// Telegram rejects the credential (`get_me` failed); `http` when the webhook or database
 /// configuration the role requires is somehow absent — unreachable behind validation V13.
-pub async fn build(context: PublicContext) -> Result<Router, TelegramError> {
+pub async fn build(context: PublicContext) -> Result<RoleRuntime, TelegramError> {
     let webhook = context.config.webhook.as_ref().ok_or_else(|| {
         TelegramError::internal(
             Subsystem::Http,
@@ -94,13 +93,17 @@ pub async fn build(context: PublicContext) -> Result<Router, TelegramError> {
         context.config.ingestion.blob_root.as_path(),
     )?;
     let (intake, receiver) = Intake::new(settings, database);
-    tokio::spawn(intake::run_worker(
-        intake.database.clone(),
-        receiver,
-        Some(capture),
-    ));
+    let (cancel, shutdown) = tokio::sync::watch::channel(false);
+    let mut background = BackgroundRuntime::new(cancel);
+    background.spawn(
+        "update_worker",
+        intake::run_worker(intake.database.clone(), receiver, Some(capture), shutdown),
+    );
 
-    Ok(intake.router())
+    Ok(RoleRuntime {
+        public: Some(intake.router()),
+        background,
+    })
 }
 
 /// Build the Platform half of the domain action from validated configuration.
