@@ -65,8 +65,10 @@ the database and never reaches schema parsing.
   covers an accepted capture whose local projection failed, and a confirmed GitHub action whose
   response is uncertain or whose result could not be stored. The payload goes only after the local
   handoff commits, or after an explicit refusal is rendered.
-- After eight claims without a terminal state the row becomes `recovery_required`. Automatic recovery
-  stops, and the payload stays for inspection ([Operational recovery](operational-recovery.md)).
+- After eight claims without a terminal state the row becomes `recovery_required`. This includes claims
+  whose processing was interrupted, so an update that ends its worker cannot restart the process forever.
+  Automatic recovery stops, and the payload stays for inspection
+  ([Operational recovery](operational-recovery.md)).
 - A stored payload that no longer parses, and an access policy that cannot be read, settle as `failed`.
 
 ## Observability
