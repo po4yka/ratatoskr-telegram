@@ -1,8 +1,9 @@
 //! The typed Telegram Bot API client boundary: every call this service makes to Telegram goes
 //! through here and nowhere else.
 //!
-//! [`Client`] exposes the six methods the interaction flows need — `get_me`, `set_webhook`,
-//! `send_message`, `edit_message_text`, `answer_callback_query`, `send_chat_action` — over the
+//! [`Client`] exposes the methods the interaction flows need — `get_me`, `set_webhook`,
+//! `send_message`, `edit_message_text`, `delete_message`, `answer_callback_query`,
+//! `send_chat_action` — over the
 //! pinned `teloxide` dependency. Failures surface as [`BotApiError`], a closed taxonomy of
 //! network, rate-limit, API and parse classes; nothing in its rendering carries the bot token,
 //! which travels only inside request URL paths and is never logged by this crate.
@@ -254,6 +255,24 @@ impl Client {
             None => request,
         };
         request.send().await.map_err(BotApiError::map)
+    }
+
+    /// Delete one message of the bot.
+    ///
+    /// # Errors
+    ///
+    /// As the taxonomy above.
+    pub async fn delete_message(
+        &self,
+        chat_id: ChatId,
+        message_id: MessageId,
+    ) -> Result<(), BotApiError> {
+        self.bot
+            .delete_message(chat_id, message_id)
+            .send()
+            .await
+            .map(|_| ())
+            .map_err(BotApiError::map)
     }
 
     /// Acknowledge a callback query so the sender's spinner stops.

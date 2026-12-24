@@ -14,6 +14,7 @@ mod classify;
 mod github;
 mod intent;
 mod library;
+mod login;
 pub mod settings;
 mod worker;
 

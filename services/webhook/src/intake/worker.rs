@@ -30,6 +30,7 @@ use crate::intake::classify::supported;
 use crate::intake::github;
 use crate::intake::intent;
 use crate::intake::library;
+use crate::intake::login;
 use crate::intake::settings::{self, SettingsResult};
 use attachment::{MessageAttachment, handle_attachment, message_attachment};
 
@@ -44,6 +45,8 @@ pub struct CaptureContext {
     pub(super) bot_api: bot_api::Client,
     blobs: BlobStore,
     max_attachment_bytes: u64,
+    /// Sent sign-in codes that are to be deleted once they are dead.
+    pub(super) sign_in_messages: login::ExpiringMessages,
 }
 
 impl std::fmt::Debug for CaptureContext {
@@ -68,6 +71,7 @@ impl CaptureContext {
             bot_api,
             blobs,
             max_attachment_bytes,
+            sign_in_messages: login::ExpiringMessages::default(),
         }
     }
 }
@@ -89,6 +93,9 @@ pub async fn run_worker(
             while next_cleanup <= monotonic_now {
                 next_cleanup += INTERACTION_CLEANUP_INTERVAL;
             }
+        }
+        if let Some(context) = &capture_context {
+            login::delete_expired(context).await;
         }
         match database.claim_update().await {
             Ok(Some(pending)) => match serde_json::from_str(&pending.payload) {
@@ -262,26 +269,30 @@ async fn process_one_with_recovery(
             ProcessingOutcome::Settle(UpdateState::Unsupported)
         };
 
-        let ProcessingOutcome::Settle(terminal) = outcome else {
-            tracing::warn!(
-                class = "action_recovery_pending",
-                "the update remains processable"
-            );
-            if let Err(error) = database
-                .defer_update_retry(
-                    item.bot_id,
-                    i64::from(item.update.id.0),
-                    now_secs().saturating_add(1),
-                )
-                .await
-            {
-                tracing::error!(
-                    error = %error,
-                    class = "recovery_schedule_failed",
-                    "the accepted capture retry could not be scheduled",
+        let terminal = match outcome {
+            ProcessingOutcome::Settle(terminal) => terminal,
+            ProcessingOutcome::Settled => return,
+            ProcessingOutcome::RetryRecoverableAction => {
+                tracing::warn!(
+                    class = "action_recovery_pending",
+                    "the update remains processable"
                 );
+                if let Err(error) = database
+                    .defer_update_retry(
+                        item.bot_id,
+                        i64::from(item.update.id.0),
+                        now_secs().saturating_add(1),
+                    )
+                    .await
+                {
+                    tracing::error!(
+                        error = %error,
+                        class = "recovery_schedule_failed",
+                        "the accepted capture retry could not be scheduled",
+                    );
+                }
+                return;
             }
-            return;
         };
 
         match database
@@ -317,6 +328,8 @@ async fn process_one_with_recovery(
 pub(crate) enum ProcessingOutcome {
     /// Settle and minimize the update in the named terminal state.
     Settle(UpdateState),
+    /// The action settled the update itself, because an effect had to come after the settlement.
+    Settled,
     /// Released external work whose required local projection has not committed yet.
     RetryRecoverableAction,
 }
@@ -341,23 +354,7 @@ async fn self_domain_action(
     capture_context: Option<&CaptureContext>,
 ) -> ProcessingOutcome {
     if let bot_api::UpdateKind::CallbackQuery(callback) = &item.update.kind {
-        let Some(context) = capture_context else {
-            return UpdateState::Processed.into();
-        };
-        return match github::handle_callback(
-            database,
-            item.bot_id,
-            i64::from(item.update.id.0),
-            callback,
-            context,
-            now_secs(),
-        )
-        .await
-        {
-            github::CallbackOutcome::Processed => UpdateState::Processed.into(),
-            github::CallbackOutcome::Failed => UpdateState::Failed.into(),
-            github::CallbackOutcome::Recoverable => ProcessingOutcome::RetryRecoverableAction,
-        };
+        return callback_action(database, item, callback, capture_context).await;
     }
     let Some(parts) = message_parts(&item.update.kind) else {
         return UpdateState::Processed.into();
@@ -390,6 +387,19 @@ async fn self_domain_action(
         // Test-only arm: no Platform half wired, nothing to act on.
         return UpdateState::Processed.into();
     };
+
+    // A forwarded message is somebody else's text, not a command of the sender.
+    if parts.forward.is_none() && parts.text.is_some_and(login::is_command) {
+        return login::handle(
+            database,
+            item.bot_id,
+            i64::from(item.update.id.0),
+            parts.sender_id,
+            parts.chat_id,
+            context,
+        )
+        .await;
+    }
 
     if parts.forward.is_some() {
         let link = parts.text.or(parts.caption).and_then(first_https_link);
@@ -442,6 +452,32 @@ async fn self_domain_action(
         .await;
     }
     handle_attachment(database, item.bot_id, &parts, context).await
+}
+
+/// The callback half of [`self_domain_action`]: every callback belongs to the GitHub flow.
+async fn callback_action(
+    database: &Database,
+    item: &QueuedUpdate,
+    callback: &bot_api::CallbackQuery,
+    capture_context: Option<&CaptureContext>,
+) -> ProcessingOutcome {
+    let Some(context) = capture_context else {
+        return UpdateState::Processed.into();
+    };
+    match github::handle_callback(
+        database,
+        item.bot_id,
+        i64::from(item.update.id.0),
+        callback,
+        context,
+        now_secs(),
+    )
+    .await
+    {
+        github::CallbackOutcome::Processed => UpdateState::Processed.into(),
+        github::CallbackOutcome::Failed => UpdateState::Failed.into(),
+        github::CallbackOutcome::Recoverable => ProcessingOutcome::RetryRecoverableAction,
+    }
 }
 
 /// Resolve opaque start authority without creating or changing a domain operation.

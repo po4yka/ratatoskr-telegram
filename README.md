@@ -224,6 +224,7 @@ The command surface is:
 /unread
 /read <opaque-token>
 /settings
+/login
 ```
 
 There is no `/article`, `/repository`, `/status` or `/cancel` command. A bare URL opens a capture, a
@@ -235,6 +236,9 @@ Platform. `/unread` is a five-item unread browse. When Platform advertises
 the token contains no item identifier and is bound to the bot, Telegram actor, canonical user, and
 private chat. A read is reported successful only after Platform returns authoritative `read`.
 Timeout after a possibly applied PUT is reported as unknown with `/unread` reconciliation guidance.
+
+`/login` sends a one-time code for the web client; see
+[`docs/specs/web-sign-in.md`](docs/specs/web-sign-in.md).
 
 Most actions should also work through natural message routing so the user can simply send a supported URL.
 

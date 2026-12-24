@@ -106,8 +106,9 @@ operation through its edited message or its `/start` deep link.
 
 ## The dispatcher's delivery pipeline
 
-The dispatcher owns everything Telegram sends. Every `sendMessage`/`editMessageText` is first a row
-in `telegram.outbound_jobs` (`ready`), claimed strictly FIFO per chat with one job in flight per
+The dispatcher owns everything Telegram sends, except the sign-in code of `/login`
+([`docs/specs/web-sign-in.md`](docs/specs/web-sign-in.md)). Every other `sendMessage`/`editMessageText`
+is first a row in `telegram.outbound_jobs` (`ready`), claimed strictly FIFO per chat with one job in flight per
 chat; a global token bucket and a per-chat minimum interval gate each wire call; `Retry-After`
 reschedules authoritatively and cools the chat; transient failures retry with capped jittered
 backoff to a bounded attempt count and then dead-letter as `failed_permanent`; a transport-unknown

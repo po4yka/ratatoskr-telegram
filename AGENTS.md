@@ -156,6 +156,7 @@ work goes to its owner through Platform. This service calls no provider API exce
 10. **Projections move forward.** An older or repeated event never replaces a newer or final message.
 11. **Sending is durable, ordered and limited.** Each send is a queue row, one in flight per chat. A
     `sendMessage` with an unknown outcome is quarantined and not replayed, because it could post twice.
+    The one exception is the code of `/login`: no table may hold it, so the webhook sends it once itself.
 12. **Untrusted text is escaped.** That covers messages, captions, names, file names, URLs and provider
     text. Files are typed, capped and streamed, and are never executed or rendered.
 13. **`initData` is validated on the server.** `initDataUnsafe` and `sendData` never authorize anything.

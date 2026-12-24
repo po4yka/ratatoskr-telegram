@@ -5,7 +5,7 @@ a request to Telegram.
 
 ## Methods and errors
 
-- The methods are `get_me`, `set_webhook`, `send_message`, `edit_message_text`,
+- The methods are `get_me`, `set_webhook`, `send_message`, `edit_message_text`, `delete_message`,
   `answer_callback_query`, `send_chat_action`, `get_file`, and a file download that streams the bytes
   of a resolved file. The client uses the pinned `teloxide` dependency.
 - The client calls the configured base URL with the configured timeout.

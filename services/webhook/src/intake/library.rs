@@ -12,7 +12,7 @@ const MAX_SEARCH_CHARS: usize = 256;
 const READ_TOKEN_TTL_SECS: i64 = 15 * 60;
 const MAX_TITLE_CHARS: usize = 160;
 const MAX_SNIPPET_CHARS: usize = 320;
-const HELP_BODY: &str = "<b>Ratatoskr commands</b>\n<code>/search &lt;query&gt;</code> — search the library (1–256 characters)\n<code>/unread</code> — show up to five unread items\n<code>/read &lt;token&gt;</code> — mark an offered item read; tokens expire after 15 minutes\n<code>/settings</code> — notification preferences";
+const HELP_BODY: &str = "<b>Ratatoskr commands</b>\n<code>/search &lt;query&gt;</code> — search the library (1–256 characters)\n<code>/unread</code> — show up to five unread items\n<code>/read &lt;token&gt;</code> — mark an offered item read; tokens expire after 15 minutes\n<code>/login</code> — a one-time code to sign in to the web client\n<code>/settings</code> — notification preferences";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Command {

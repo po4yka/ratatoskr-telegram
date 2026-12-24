@@ -237,4 +237,32 @@ impl Database {
         }
         Ok(())
     }
+
+    /// Move a claimed update to a terminal `state`, and say whether this call did it.
+    ///
+    /// Exactly one caller gets `true`. An effect that must not happen twice and cannot be recorded
+    /// goes after this call: a second worker that reclaimed the update gets `false` and stays silent.
+    ///
+    /// # Errors
+    ///
+    /// [`PersistenceError::Query`] if the statement fails.
+    pub async fn settle_claimed_update(
+        &self,
+        bot_id: i64,
+        update_id: i64,
+        state: UpdateState,
+    ) -> Result<bool, PersistenceError> {
+        let result = sqlx::query(
+            "update telegram.updates
+             set state = $3, lease_expires_at = null, settled_at = now(), payload = null
+             where bot_id = $1 and update_id = $2 and state = 'processing'",
+        )
+        .bind(bot_id)
+        .bind(update_id)
+        .bind(state.as_str())
+        .execute(&self.pool)
+        .await
+        .map_err(PersistenceError::Query)?;
+        Ok(result.rows_affected() == 1)
+    }
 }
