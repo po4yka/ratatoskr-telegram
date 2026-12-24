@@ -113,6 +113,7 @@ async fn structured_payloads_reach_the_sink_verbatim_and_hash_distinguishes_mark
         text: "<b>Completed</b>".to_owned(),
         parse_mode: Some("HTML".to_owned()),
         reply_markup: Some(markup.clone()),
+        reply_to_message_id: None,
     };
     enqueue(
         &db,
@@ -193,6 +194,8 @@ async fn attachment_success_uses_blob_facts_and_opaque_deep_link() {
         errors: Vec::new(),
         warnings: Vec::new(),
         message: None,
+        result: ratatoskr_telegram_dispatcher::projection::CaptureResult::Unstated,
+        late_result: false,
     };
 
     assert_eq!(

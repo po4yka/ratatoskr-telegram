@@ -149,6 +149,54 @@ impl Database {
         })
     }
 
+    /// Whether `telegram_user_id` may see what `operation_id` left behind: the identity is enabled, and
+    /// the message of the operation is in the enabled private chat of that person.
+    ///
+    /// # Errors
+    ///
+    /// [`PersistenceError::Query`] if the lookup fails.
+    pub async fn may_see_result(
+        &self,
+        telegram_user_id: i64,
+        operation_id: Uuid,
+    ) -> Result<bool, PersistenceError> {
+        sqlx::query_scalar(
+            "select exists (
+                 select 1 from telegram.message_bindings message
+                 join telegram.private_chat_bindings private on private.chat_id = message.chat_id
+                 join telegram.chats chat on chat.chat_id = private.chat_id
+                 join telegram.identities identity
+                   on identity.telegram_user_id = private.telegram_user_id
+                 where message.operation_id = $2 and identity.telegram_user_id = $1
+                   and identity.access_state = 'enabled' and chat.access_state = 'enabled')",
+        )
+        .bind(telegram_user_id)
+        .bind(operation_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(PersistenceError::Query)
+    }
+
+    /// The enabled Telegram user that is bound to the Platform user `internal_user_id`.
+    ///
+    /// # Errors
+    ///
+    /// [`PersistenceError::Query`] if the lookup fails.
+    pub async fn telegram_user_of(
+        &self,
+        internal_user_id: Uuid,
+    ) -> Result<Option<i64>, PersistenceError> {
+        sqlx::query_scalar(
+            "select telegram_user_id from telegram.identities
+             where internal_user_id = $1 and access_state = 'enabled'
+             order by telegram_user_id limit 1",
+        )
+        .bind(internal_user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(PersistenceError::Query)
+    }
+
     /// Bind the identity of `telegram_user_id` to the Platform user `internal_user_id`.
     ///
     /// Platform is authoritative: a changed mapping overwrites the stored one, and an unchanged

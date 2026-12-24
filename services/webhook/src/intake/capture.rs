@@ -87,6 +87,7 @@ pub(crate) async fn submit(
         text: ack_body(&source),
         parse_mode: Some(HTML.to_owned()),
         reply_markup: None,
+        reply_to_message_id: None,
     };
     let content_hash = payload
         .canonical()

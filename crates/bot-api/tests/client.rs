@@ -353,6 +353,7 @@ async fn send_and_edit_carry_parse_mode_and_reply_markup() {
     let options = MessageOptions {
         parse_mode: Some("HTML".to_owned()),
         reply_markup: Some(markup.clone()),
+        reply_to: Some(MessageId(42)),
     };
     client(&harness.base_url)
         .send_message(ChatId(900_700_602), "<b>done</b>", Some(&options))
@@ -362,6 +363,12 @@ async fn send_and_edit_carry_parse_mode_and_reply_markup() {
     let body = harness.requests()[0].body.clone().expect("body");
     assert_eq!(body["parse_mode"], "HTML");
     assert_eq!(body["reply_markup"], markup);
+    // The answered message may be deleted by now, and the text has to arrive all the same.
+    assert_eq!(body["reply_parameters"]["message_id"], 42, "{body}");
+    assert_eq!(
+        body["reply_parameters"]["allow_sending_without_reply"],
+        true
+    );
 
     client(&harness.base_url)
         .edit_message_text(

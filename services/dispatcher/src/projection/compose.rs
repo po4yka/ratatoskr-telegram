@@ -9,23 +9,41 @@
 use telegram_persistence::outbound_jobs::MessagePayload;
 use url::Url;
 
-use crate::projection::event::{OperationEvent, OperationStatus};
+use crate::projection::event::{CaptureResult, OperationEvent, OperationStatus};
 
 /// Compose the terminal payload over the plain rendered body.
 ///
 /// `intent` carries the opaque token and the source address; `username` is the serving bot's.
-/// Either may be absent, and the payload degrades to text-only rather than failing the render.
+/// `web_base_url` is where the web client lives; an analysis has its page there.
+/// Each may be absent, and the payload degrades to text-only rather than failing the render.
 #[must_use]
 pub fn compose_terminal(
     body: String,
     event: &OperationEvent,
     intent: Option<&telegram_persistence::interaction_tokens::OperationIntentRecord>,
     username: Option<&str>,
+    web_base_url: Option<&Url>,
 ) -> MessagePayload {
+    let page = match &event.result {
+        CaptureResult::Analysis(analysis) => {
+            let source = intent.and_then(|record| record.payload.source_url.as_deref());
+            return super::summary::compose_summary(analysis, source, web_base_url);
+        }
+        CaptureResult::AnalysisUnread(analysis_id) => {
+            web_base_url.map(|base| super::summary::analysis_button(base, *analysis_id))
+        }
+        _ => None,
+    };
     let mut text = body;
 
-    let wants_button =
-        intent.is_some() && username.is_some() && event.status != OperationStatus::Failed;
+    let has_no_page = matches!(
+        event.result,
+        CaptureResult::AnalysisDeferred | CaptureResult::TextOnly
+    );
+    let wants_button = intent.is_some()
+        && username.is_some()
+        && event.status != OperationStatus::Failed
+        && !has_no_page;
     if let Some(record) = intent {
         let is_blob_capture = record
             .payload
@@ -60,6 +78,14 @@ pub fn compose_terminal(
                 "\nResend the link to try again."
             });
         }
+        if page.is_some() {
+            return MessagePayload {
+                text,
+                parse_mode: Some("HTML".to_owned()),
+                reply_markup: page,
+                reply_to_message_id: None,
+            };
+        }
         if let (Some(username), true) = (username, wants_button) {
             let target = format!("https://t.me/{username}?start={}", record.token);
             text.push('\n');
@@ -67,24 +93,31 @@ pub fn compose_terminal(
                 text,
                 parse_mode: Some("HTML".to_owned()),
                 reply_markup: Some(url_button(&target)),
+                reply_to_message_id: None,
             };
         }
         return MessagePayload {
             text,
             parse_mode: Some("HTML".to_owned()),
             reply_markup: None,
+            reply_to_message_id: None,
         };
     }
 
     if event.status == OperationStatus::Failed {
         text.push_str("\nResend the link to try again.");
     }
-    MessagePayload::text(text)
+    MessagePayload {
+        text,
+        parse_mode: Some("HTML".to_owned()),
+        reply_markup: page,
+        reply_to_message_id: None,
+    }
 }
 
-/// The inline-keyboard JSON carrying exactly one URL button to the Mini App deep link.
+/// The inline-keyboard JSON carrying exactly one URL button.
 #[must_use]
-fn url_button(target: &str) -> serde_json::Value {
+pub(super) fn url_button(target: &str) -> serde_json::Value {
     serde_json::json!({
         "inline_keyboard": [[{"text": "Open", "url": target}]]
     })
@@ -137,6 +170,8 @@ mod tests {
             errors: Vec::new(),
             warnings: Vec::new(),
             message: Some("source refused the connection".to_owned()),
+            result: crate::projection::event::CaptureResult::Unstated,
+            late_result: false,
         }
     }
 
@@ -181,6 +216,7 @@ mod tests {
             &event,
             Some(&intent),
             Some(USERNAME),
+            None,
         );
         assert!(payload.text.starts_with("<b>Completed</b>"));
         assert!(
@@ -210,6 +246,7 @@ mod tests {
             &event,
             Some(&intent),
             Some(USERNAME),
+            None,
         );
         assert!(payload.text.contains("Resend the link"), "{}", payload.text);
         assert!(
@@ -221,16 +258,26 @@ mod tests {
     #[test]
     fn missing_intent_or_username_degrades_to_text_only() {
         let event = an_event(OperationStatus::Succeeded);
-        let without_intent =
-            compose_terminal("<b>Completed</b>".to_owned(), &event, None, Some(USERNAME));
+        let without_intent = compose_terminal(
+            "<b>Completed</b>".to_owned(),
+            &event,
+            None,
+            Some(USERNAME),
+            None,
+        );
         assert_eq!(
             without_intent.reply_markup, None,
             "no intent record, no button"
         );
 
         let intent = an_intent();
-        let without_username =
-            compose_terminal("<b>Completed</b>".to_owned(), &event, Some(&intent), None);
+        let without_username = compose_terminal(
+            "<b>Completed</b>".to_owned(),
+            &event,
+            Some(&intent),
+            None,
+            None,
+        );
         assert_eq!(
             without_username.reply_markup, None,
             "no username, no button - but the fallback link stays"
@@ -248,6 +295,7 @@ mod tests {
             &event,
             Some(&intent),
             Some(USERNAME),
+            None,
         );
 
         assert!(
@@ -278,7 +326,13 @@ mod tests {
         let intent = an_attachment_intent();
         let event = an_event(OperationStatus::Failed);
 
-        let payload = compose_terminal("<b>Failed</b>".to_owned(), &event, Some(&intent), None);
+        let payload = compose_terminal(
+            "<b>Failed</b>".to_owned(),
+            &event,
+            Some(&intent),
+            None,
+            None,
+        );
 
         assert!(payload.text.contains("Resend the attachment to try again."));
         assert!(

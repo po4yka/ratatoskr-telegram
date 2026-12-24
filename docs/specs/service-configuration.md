@@ -46,6 +46,7 @@ The names below follow `RATATOSKR__`.
 | `PLATFORM__BASE_URL` | `http://127.0.0.1:8080` | https, or http on a loopback host |
 | `PLATFORM__TIMEOUT_SECONDS` | 10 | 1 to 60 |
 | `PLATFORM__AUDIENCE` | `edge` | 1 to 128 characters; empty is refused |
+| `PLATFORM__WEB_BASE_URL` | none | https, without credentials, query or fragment; absent means that no message links to the web client |
 | `PLATFORM__ASSERTION_SIGNING_KEY` | none | Secret, 64 hexadecimal characters (32 bytes) |
 | `INGESTION__MAX_ATTACHMENT_BYTES` | 18874368 (18 MiB) | 1 to 20971520, the download ceiling of the Bot API |
 | `INGESTION__BLOB_ROOT` | `/var/lib/ratatoskr-telegram/blobs` | Absolute path |

@@ -36,6 +36,9 @@ pub struct AcceptedEvent<'a> {
     pub occurred_at_secs: i64,
     /// Whether the snapshot's status is terminal (consumer-side closed enum).
     pub terminal: bool,
+    /// Whether this only brings the result of an operation whose final message is already shown. Such
+    /// an event needs the terminal binding that stops every other one.
+    pub late_result: bool,
     /// The whole rendered message as its canonical jsonb text.
     pub payload_json: &'a str,
     /// sha256 hex of [`Self::payload_json`].
@@ -55,7 +58,8 @@ pub enum AcceptOutcome {
     },
     /// This exact envelope was already consumed.
     Duplicate,
-    /// The binding is already terminal; the event arrived after the end.
+    /// The binding is already terminal; the event arrived after the end. Also a late result whose
+    /// binding is not terminal, which has nothing to complete.
     PostTerminal,
     /// The event is older than the newest accepted one.
     Stale,
@@ -96,7 +100,7 @@ impl Database {
 
         // 3-4. Terminal and staleness guards. Both keep the inbox evidence committed: the
         // envelope was seen and judged, and a redelivery must short-circuit.
-        if binding.terminal {
+        if binding.terminal != event.late_result {
             transaction
                 .commit()
                 .await
@@ -117,7 +121,10 @@ impl Database {
         // 5-7. Revision assignment, then the guarded terminal flip; losing that race is the
         // same post-terminal outcome as arriving after a settled flag.
         let revision = next_revision(&mut transaction, &binding).await?;
-        if event.terminal && !flip_terminal(&mut transaction, &binding, now).await? {
+        if event.terminal
+            && !event.late_result
+            && !flip_terminal(&mut transaction, &binding, now).await?
+        {
             transaction
                 .commit()
                 .await

@@ -20,7 +20,9 @@ a request to Telegram.
 - `send_message` and `edit_message_text` take an optional HTML parse mode and an optional inline
   keyboard. They go out unchanged as `parse_mode` and `reply_markup`, so bold leads, links and buttons
   keep their form.
-- A call without them leaves both fields out of the request.
+- `send_message` can answer another message of the same chat. When that message is gone, the new one is
+  sent all the same.
+- A call without these options leaves their fields out of the request.
 
 ## Update parsing
 

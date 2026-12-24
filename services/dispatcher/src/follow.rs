@@ -13,7 +13,8 @@ use std::time::Duration;
 use tokio::sync::mpsc::Sender;
 use uuid::Uuid;
 
-use crate::projection::event::OperationEvent;
+use crate::follow_result::{self, Resolved};
+use crate::projection::event::{CaptureResult, OperationEvent};
 
 /// How long between binding scans. Small enough that a capture's first frames arrive well within
 /// a human's patience; large enough that an idle deployment issues no meaningful load.
@@ -24,6 +25,15 @@ const MAX_STREAMS: usize = 64;
 /// Reconnect pause after a transport failure. One step, not arithmetic: at this cadence a fixed
 /// pause is honest and testable where jitter would be theater.
 const RESUME_PAUSE_SECS: u64 = 2;
+/// The pauses before each further read of a result that Platform could not give: about four minutes
+/// in all, which outlasts a restart of Edge or Knowledge.
+const RESULT_RETRY_PAUSES: [Duration; 5] = [
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_mins(1),
+    Duration::from_mins(2),
+];
 
 /// Watches live Platform operations and feeds their progress into the projection seam.
 #[derive(Clone)]
@@ -36,6 +46,8 @@ pub struct OperationFollower {
     /// Operations currently owned by a child task. Durable binding state, not this set, decides
     /// whether a later scan may follow an operation again.
     in_flight: Arc<tokio::sync::Mutex<HashMap<Uuid, tokio::task::AbortHandle>>>,
+    /// The pauses before each further read of a result that Platform could not give yet.
+    result_retries: Arc<[Duration]>,
 }
 
 impl OperationFollower {
@@ -51,7 +63,15 @@ impl OperationFollower {
             feed,
             sessions,
             in_flight: Arc::new(tokio::sync::Mutex::default()),
+            result_retries: RESULT_RETRY_PAUSES.into(),
         }
+    }
+
+    /// Replace the pauses between the reads of an unavailable result.
+    #[must_use]
+    pub fn with_result_retries(mut self, pauses: &[Duration]) -> Self {
+        self.result_retries = pauses.into();
+        self
     }
 
     /// Scan and follow until shutdown, owning every per-operation task in one join set.
@@ -242,13 +262,17 @@ impl OperationFollower {
                     &mut stream,
                     &mut last_event_id,
                     &mut clean_closes,
+                    &owner,
                 )
                 .await
             {
                 Pump::KeepFollowing => {}
                 Pump::Stop => return,
-                Pump::ObservedTerminal => {
+                Pump::ObservedTerminal(unread) => {
                     self.wait_for_durable_terminal(operation_id).await;
+                    if let Some(terminal) = unread {
+                        self.bring_late_result(&owner, *terminal).await;
+                    }
                     return;
                 }
             }
@@ -285,6 +309,37 @@ impl OperationFollower {
         }
     }
 
+    /// Read the result of a finished operation again, a bounded number of times, and show it when it
+    /// arrives. The list of attempts lives in memory: after a restart the final message stays as it is.
+    async fn bring_late_result(&self, owner: &str, terminal: OperationEvent) {
+        for pause in self.result_retries.iter() {
+            tokio::time::sleep(*pause).await;
+            let operation_id = terminal.operation_id;
+            let Resolved::Settled(result) = follow_result::resolve(
+                &self.database,
+                &self.sessions,
+                owner,
+                operation_id,
+                terminal.status,
+            )
+            .await
+            else {
+                continue;
+            };
+            if result != CaptureResult::Unstated {
+                let late = OperationEvent {
+                    event_id: Uuid::now_v7(),
+                    result,
+                    late_result: true,
+                    ..terminal
+                };
+                // A closed feed means that the dispatcher is shutting down.
+                let _ = self.feed.send(late).await;
+            }
+            return;
+        }
+    }
+
     /// Drain one opened stream until it ends, breaks, or reaches a terminal frame.
     async fn pump(
         &self,
@@ -292,6 +347,7 @@ impl OperationFollower {
         stream: &mut platform_api::EventStream,
         last_event_id: &mut Option<Uuid>,
         clean_closes: &mut u32,
+        owner: &str,
     ) -> Pump {
         loop {
             let Some(frame) = stream.next_frame().await.unwrap_or_else(|error| {
@@ -313,13 +369,32 @@ impl OperationFollower {
             *last_event_id = Some(frame.event_id);
             *clean_closes = 0;
             let terminal = frame.status.is_terminal();
-            let event = map_frame(operation_id, frame);
+            let mut event = map_frame(operation_id, frame);
+            let mut unread = None;
+            if terminal {
+                let status = event.status;
+                match follow_result::resolve(
+                    &self.database,
+                    &self.sessions,
+                    owner,
+                    operation_id,
+                    status,
+                )
+                .await
+                {
+                    Resolved::Settled(result) => event.result = result,
+                    Resolved::Unavailable(known) => {
+                        event.result = known;
+                        unread = Some(Box::new(event.clone()));
+                    }
+                }
+            }
             if self.feed.send(event).await.is_err() {
                 return Pump::Stop; // the dispatcher is shutting down
             }
             if terminal {
                 tracing::debug!(operation = %operation_id, "a followed operation reached terminal");
-                return Pump::ObservedTerminal;
+                return Pump::ObservedTerminal(unread);
             }
         }
     }
@@ -331,8 +406,9 @@ enum Pump {
     KeepFollowing,
     /// This bounded attempt ended. Durable binding state decides whether a later scan resumes it.
     Stop,
-    /// A terminal frame was admitted to the projection feed and awaits durable confirmation.
-    ObservedTerminal,
+    /// A terminal frame was admitted to the projection feed and awaits durable confirmation. It
+    /// carries the event when its result could not be read.
+    ObservedTerminal(Option<Box<OperationEvent>>),
 }
 
 /// Map one wire frame onto the internal projection event. Status vocabularies are identical by
@@ -361,6 +437,8 @@ pub(crate) fn map_frame(operation_id: Uuid, frame: platform_api::ProgressFrame) 
         errors: Vec::new(),
         warnings: Vec::new(),
         message: frame.message,
+        result: CaptureResult::Unstated,
+        late_result: false,
     }
 }
 

@@ -40,6 +40,8 @@ pub struct MessageOptions {
     pub parse_mode: Option<String>,
     /// The inline keyboard layout as the Bot API's `reply_markup` JSON.
     pub reply_markup: Option<serde_json::Value>,
+    /// The message in the same chat that a sent message answers. An edit ignores it.
+    pub reply_to: Option<MessageId>,
 }
 
 impl MessageOptions {
@@ -49,6 +51,7 @@ impl MessageOptions {
         Self {
             parse_mode: Some("HTML".to_owned()),
             reply_markup: None,
+            reply_to: None,
         }
     }
 }
@@ -221,6 +224,12 @@ impl Client {
                     None => request,
                 }
             }
+            None => request,
+        };
+        let request = match options.and_then(|options| options.reply_to) {
+            Some(answered) => request.reply_parameters(
+                teloxide::types::ReplyParameters::new(answered).allow_sending_without_reply(),
+            ),
             None => request,
         };
         request.send().await.map_err(BotApiError::map)

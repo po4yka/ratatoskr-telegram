@@ -556,6 +556,7 @@ pub(super) async fn enqueue_text(
         text: text.to_owned(),
         parse_mode: Some("HTML".to_owned()),
         reply_markup: None,
+        reply_to_message_id: None,
     };
     let Ok(content_hash) = payload.canonical() else {
         return UpdateState::Failed;
