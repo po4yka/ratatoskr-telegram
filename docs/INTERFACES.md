@@ -11,7 +11,8 @@ action. Exact `/start <64-character-token>` messages resolve the owner-scoped `o
 intent once; no URL, operation ID, or business payload is parsed from the command.
 Exact `/search <query>` (1–256 Unicode scalar values), `/unread`, and `/read <64-character-token>`
 forms are accepted only after the existing private-chat authorization gate. Invalid forms are
-answered locally and make no Platform library request.
+answered locally and make no Platform library request. Exact `/login` sends a one-time code for the web
+client; see [`specs/web-sign-in.md`](specs/web-sign-in.md).
 
 ## Bot API outbound
 
@@ -19,7 +20,8 @@ Send/edit/delete/answer-callback/file operations through a dispatcher with per-c
 
 ## Platform/domain
 
-Identity assertion exchange (each successful network exchange also binds the sender's Platform user id to `telegram.identities.internal_user_id`); operation creation/status; article capture (`POST /v1/captures` for URLs, `POST /v1/captures/blobs` for stored PDF documents referenced by `BlobRef`; photos and other attachment types are refused locally with a static reply and never reach Platform; a capture that Platform refuses or cannot take gets a static "could not save" or "temporarily unavailable" reply); typed library
+Identity assertion exchange (each successful network exchange also binds the sender's Platform user id to `telegram.identities.internal_user_id`); operation creation/status; article capture (`POST /v1/captures` for URLs, `POST /v1/captures/blobs` for stored PDF documents referenced by `BlobRef`; photos and other attachment types are refused locally with a static reply and never reach Platform; a capture that Platform refuses or cannot take gets a static "could not save" or "temporarily unavailable" reply); sign-in codes for the
+web client (`POST /v1/sessions/browser/codes`); typed library
 `GET /v1/library/search` and idempotent `PUT /v1/library/items/{analysis_id}/read-state`; and typed
 GitHub repository preview/action calls through Platform's authenticated `/v1/gh/repositories`
 gateway. Telegram checks `library.search` before querying and independently checks

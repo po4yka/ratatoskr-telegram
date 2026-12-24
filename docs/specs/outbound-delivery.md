@@ -7,6 +7,8 @@ with bounded retries and an honest state when the result is unknown.
 
 - Every `sendMessage` and `editMessageText` is a row in `telegram.outbound_jobs` before any network call.
   A process exit loses no job; a sender that starts later finds it in PostgreSQL without a trigger.
+  The one exception is the sign-in code of `/login`, which no table may hold; see
+  [Web sign-in](web-sign-in.md).
 - A row holds the bot id, chat, method, the whole rendered payload (HTML text and optional inline
   keyboard), a content hash that covers the markup, the correlation id and the attempt state.
 - The payload goes to the Bot API as stored. Parse mode and buttons survive the queue, restarts and

@@ -139,6 +139,20 @@ impl SessionSource {
         is_current
     }
 
+    /// Sign one fresh assertion for `subject`. Platform accepts each only once.
+    pub(crate) fn assertion(
+        &self,
+        subject: &str,
+        lifetime: Duration,
+    ) -> Result<String, PlatformError> {
+        self.issuer.issue(subject, self.clock.now(), lifetime)
+    }
+
+    /// Drop the cached session of `subject`, so the next call exchanges a new one.
+    pub(crate) async fn forget(&self, subject: &str) {
+        self.cached.lock().await.remove(subject);
+    }
+
     /// Session credential plus the canonical internal user it authenticates.
     ///
     /// # Errors
@@ -178,10 +192,7 @@ impl SessionSource {
         if let Some(hit) = self.fresh_entry(subject).await {
             return Ok(((*hit).clone(), false));
         }
-        let now = self.clock.now();
-        let token = self
-            .issuer
-            .issue(subject, now, Duration::from_secs(EXCHANGE_LIFETIME_SECS))?;
+        let token = self.assertion(subject, Duration::from_secs(EXCHANGE_LIFETIME_SECS))?;
         let minted = self.client.exchange_assertion(&token).await?;
         let expires_at =
             Timestamp::from_str(&minted.expires_at).map_err(|_| PlatformError::MalformedFrame)?;

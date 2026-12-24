@@ -11,10 +11,12 @@
 
 pub mod assertion;
 pub mod assertion_key;
+mod browser_code;
 pub mod session;
 mod stream;
 mod tls;
 
+pub use browser_code::BrowserCode;
 pub use session::{Clock, SessionSource};
 pub use stream::EventStream;
 
@@ -53,6 +55,9 @@ pub enum PlatformError {
     /// The operation does not exist or belongs to another principal — one refusal, per contract.
     #[error("platform reports no such operation for this principal")]
     NotFound,
+    /// This deployment does not serve the route, for example web sign-in without a web origin.
+    #[error("platform does not serve this route")]
+    RouteNotFound,
     /// The idempotency key is already bound to a different body, or still in flight.
     #[error("platform refused the request on idempotency grounds")]
     Conflict,
@@ -77,6 +82,17 @@ pub enum PlatformError {
     /// An SSE frame was not parseable into a progress entry.
     #[error("a platform progress frame was malformed")]
     MalformedFrame,
+}
+
+impl PlatformError {
+    /// Why a request got no response at all.
+    fn from_transport(error: reqwest::Error) -> Self {
+        if error.is_timeout() {
+            Self::Timeout
+        } else {
+            Self::Network(error)
+        }
+    }
 }
 
 /// What a capture route (`POST /v1/captures` or `POST /v1/captures/blobs`) returns on acceptance.
@@ -405,13 +421,10 @@ impl Client {
         &self,
         builder: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, PlatformError> {
-        let response = builder.send().await.map_err(|error| {
-            if error.is_timeout() {
-                PlatformError::Timeout
-            } else {
-                PlatformError::Network(error)
-            }
-        })?;
+        let response = builder
+            .send()
+            .await
+            .map_err(PlatformError::from_transport)?;
         classify(response)
     }
 

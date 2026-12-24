@@ -273,7 +273,9 @@ fn recoverable_action_error(error: &platform_api::PlatformError) -> bool {
 const fn platform_failure_class(error: &platform_api::PlatformError) -> &'static str {
     match error {
         platform_api::PlatformError::Unauthenticated => "unauthenticated",
-        platform_api::PlatformError::NotFound => "not_found",
+        platform_api::PlatformError::NotFound | platform_api::PlatformError::RouteNotFound => {
+            "not_found"
+        }
         platform_api::PlatformError::Conflict => "conflict",
         platform_api::PlatformError::ClientError { .. } => "client_error",
         platform_api::PlatformError::MalformedFrame => "malformed_frame",

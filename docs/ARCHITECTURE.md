@@ -276,6 +276,7 @@ Representative commands:
 /read <opaque-token>
 /status
 /settings
+/login
 /cancel
 ```
 
