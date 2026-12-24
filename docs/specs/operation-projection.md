@@ -51,7 +51,7 @@ back, no storm of edits, and one final render. The follower that reads the strea
   `analysis` shows "Text saved, analysing", and the result of a finished capture has its own text
   ([Article capture](article-capture.md)). Every other stage name is only shown.
 - Stage names, messages, errors and warnings from a producer pass through an HTML escaper. Markup in
-  them shows as text.
+  them shows as text. Every render goes out with the HTML parse mode.
 - The body is at most 3900 characters. It shows at most three error lines and three warning lines, then
   "+N more". The progress stream carries no error or warning lines today, so a followed operation shows
   the producer's message only.

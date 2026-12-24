@@ -315,8 +315,14 @@ impl OperationFollower {
         for pause in self.result_retries.iter() {
             tokio::time::sleep(*pause).await;
             let operation_id = terminal.operation_id;
-            let Resolved::Settled(result) =
-                follow_result::resolve(&self.sessions, owner, operation_id, terminal.status).await
+            let Resolved::Settled(result) = follow_result::resolve(
+                &self.database,
+                &self.sessions,
+                owner,
+                operation_id,
+                terminal.status,
+            )
+            .await
             else {
                 continue;
             };
@@ -367,7 +373,15 @@ impl OperationFollower {
             let mut unread = None;
             if terminal {
                 let status = event.status;
-                match follow_result::resolve(&self.sessions, owner, operation_id, status).await {
+                match follow_result::resolve(
+                    &self.database,
+                    &self.sessions,
+                    owner,
+                    operation_id,
+                    status,
+                )
+                .await
+                {
                     Resolved::Settled(result) => event.result = result,
                     Resolved::Unavailable(known) => {
                         event.result = known;

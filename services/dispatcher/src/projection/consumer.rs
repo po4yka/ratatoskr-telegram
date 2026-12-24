@@ -106,7 +106,10 @@ impl ProjectionConsumer {
                 self.web_base_url.as_ref(),
             )
         } else {
-            MessagePayload::text(body)
+            MessagePayload {
+                parse_mode: Some("HTML".to_owned()),
+                ..MessagePayload::text(body)
+            }
         };
         let payload_json = payload.canonical()?;
         let content_hash = sha256_hex(&payload_json);

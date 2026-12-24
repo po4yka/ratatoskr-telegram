@@ -5,6 +5,7 @@
 
 use platform_api::session::SessionSource;
 use platform_api::{OperationSnapshotView, PlatformError};
+use telegram_persistence::Database;
 use uuid::Uuid;
 
 use crate::projection::event::{CaptureResult, OperationStatus};
@@ -26,6 +27,7 @@ pub(crate) enum Resolved {
 
 /// Learn what `operation_id` left behind for `owner`.
 pub(crate) async fn resolve(
+    database: &Database,
     sessions: &SessionSource,
     owner: &str,
     operation_id: Uuid,
@@ -36,6 +38,16 @@ pub(crate) async fn resolve(
         OperationStatus::Succeeded | OperationStatus::PartiallySucceeded
     ) {
         return Resolved::Settled(CaptureResult::Unstated);
+    }
+    // The access may have ended since the capture, and what follows is private content.
+    let allowed = match owner.parse() {
+        Ok(person) => database.may_see_result(person, operation_id).await,
+        Err(_) => Ok(false),
+    };
+    match allowed {
+        Ok(true) => {}
+        Ok(false) => return Resolved::Settled(CaptureResult::Unstated),
+        Err(error) => return unavailable(&error, CaptureResult::Unstated),
     }
     let operation = match sessions.operation(owner, operation_id).await {
         Ok(operation) => operation,
@@ -52,9 +64,9 @@ pub(crate) async fn resolve(
     }
 }
 
-fn unavailable(error: &PlatformError, known: CaptureResult) -> Resolved {
+fn unavailable(error: &dyn std::fmt::Display, known: CaptureResult) -> Resolved {
     tracing::warn!(
-        error = %error,
+        %error,
         class = "capture_result_unavailable",
         "the result of a finished operation could not be read"
     );

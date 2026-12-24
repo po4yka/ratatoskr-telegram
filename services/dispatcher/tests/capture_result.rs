@@ -176,6 +176,19 @@ impl Dispatcher {
 
 async fn capture() -> TestDatabase {
     let db = database().await;
+    sqlx::query(
+        "insert into telegram.identities (telegram_user_id, access_state) values ($1, 'enabled')",
+    )
+    .bind(CHAT)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    db.database.ensure_chat(CHAT).await.unwrap();
+    sqlx::query("update telegram.chats set access_state = 'enabled'")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    db.database.bind_private_chat(CHAT, CHAT).await.unwrap();
     db.database
         .ensure_operation_binding(BOT, OPERATION, CHAT)
         .await
@@ -340,6 +353,11 @@ async fn a_restart_during_the_analysis_still_ends_with_the_summary() {
         "{}",
         text(&waiting)
     );
+    assert_eq!(
+        waiting["parse_mode"],
+        json!("HTML"),
+        "the tags are no text of the message"
+    );
     dispatcher.stop().await;
 
     platform.finished.store(true, Ordering::SeqCst);
@@ -491,4 +509,25 @@ async fn a_long_analysis_stays_below_the_message_limit() {
         "{visible}"
     );
     dispatcher.stop().await;
+}
+
+/// The access is checked again for the result: a person or a chat that lost it reads no analysis.
+#[tokio::test]
+async fn a_result_is_not_shown_after_the_access_ended() {
+    for ended in [
+        "update telegram.identities set access_state = 'disabled'",
+        "update telegram.chats set access_state = 'disabled'",
+    ] {
+        let platform = Platform::finished(analysed(), vec![article()]);
+        let db = capture().await;
+        sqlx::query(ended).execute(db.pool()).await.unwrap();
+        let dispatcher =
+            Dispatcher::start(&db, sessions(&platform).await, Some("https://web.test"));
+
+        let shown = edit_number(&db, 2).await;
+
+        assert!(text(&shown).starts_with("<b>Completed</b>"), "{ended}");
+        assert_eq!(platform.reads.load(Ordering::SeqCst), 0, "{ended}");
+        dispatcher.stop().await;
+    }
 }

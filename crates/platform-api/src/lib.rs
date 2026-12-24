@@ -580,7 +580,8 @@ pub struct OperationSnapshotView {
 pub struct OperationResult {
     /// What the target is, e.g. `knowledge.analysis`.
     pub result_kind: String,
-    /// The reference, e.g. `analysis:<uuid>`.
+    /// The reference, e.g. `analysis:<uuid>`; empty when Platform names none.
+    #[serde(default)]
     pub target: String,
 }
 

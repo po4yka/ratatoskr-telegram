@@ -109,7 +109,7 @@ pub fn compose_terminal(
     }
     MessagePayload {
         text,
-        parse_mode: None,
+        parse_mode: Some("HTML".to_owned()),
         reply_markup: page,
         reply_to_message_id: None,
     }

@@ -106,10 +106,12 @@ no push.
   The title is cut at 256 and the summary at 2000 characters. A key point is shown whole, and "+N more"
   counts those that do not fit. An analysis without a summary and key points shows its title and "The
   analysis is ready."
+- The access is checked again first: the identity and the private chat that holds the message must still
+  be enabled. Otherwise nothing is read and the final message below stays.
 - The "Open" button leads to `<web address>/documents/<analysis id>`, where the web address is
   `RATATOSKR__PLATFORM__WEB_BASE_URL`. Without that key an analysis has no button.
 - When Platform does not know the operation or the analysis (404), the final message below stays.
-- When Platform cannot answer, the final message appears at once, and its button leads to the page of the
+- When Platform cannot answer, the final message appears after that first attempt, and its button leads to the page of the
   analysis when both the page and the web address are known. The dispatcher reads again after 5, 15, 30,
   60 and 120 seconds and edits the message when it gets the result. After that the message stays as it is.
   The further reads live in memory, so a restart of the dispatcher ends them.

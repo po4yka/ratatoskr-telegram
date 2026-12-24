@@ -154,9 +154,9 @@ async fn a_deferred_analysis_arrives_as_an_answer_to_its_capture() {
 
     let sent = queued(&test).await;
     assert_eq!(sent.len(), 1);
-    let text = sent[0]["text"].as_str().unwrap();
+    let shown = sent[0]["text"].as_str().unwrap();
     for part in ["<b>Cats &amp; dogs</b>", "They coexist.", "Dogs bark"] {
-        assert!(text.contains(part), "{part}: {text}");
+        assert!(shown.contains(part), "{part}: {shown}");
     }
     let page = format!("https://web.test/documents/{ANALYSIS}");
     assert_eq!(button(&sent[0]), Some(page.as_str()));
@@ -185,7 +185,7 @@ async fn an_unreadable_analysis_is_tried_again_with_a_bound() {
             deliver(&test, &reader, attempt).await,
             TransportDisposition::Later
         );
-        assert!(queued(&test).await.is_empty());
+        assert_eq!(queued(&test).await, [] as [Value; 0]);
     }
     assert_eq!(deliver(&test, &reader, 5).await, TransportDisposition::Ack);
 
@@ -222,5 +222,5 @@ async fn a_switched_off_class_sends_nothing() {
     let disposition = deliver(&test, &reader(StatusCode::OK).await, 1).await;
 
     assert_eq!(disposition, TransportDisposition::Ack);
-    assert!(queued(&test).await.is_empty());
+    assert_eq!(queued(&test).await, [] as [Value; 0]);
 }
