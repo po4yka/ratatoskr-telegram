@@ -78,7 +78,6 @@ The names below follow `RATATOSKR__`.
   and a remote endpoint needs TLS.
 - The stream is `ratatoskr_events`, the durable `ratatoskr_telegram_notifications`, and the subject
   exactly `evt.platform.notification.raised.v1`. A wildcard such as `evt.>` is refused.
-- `FETCH_BATCH` is 32 by default, from 1 to 256.
 - `ACK_WAIT_SECONDS` must be 30 (`NOTIFICATION_ACK_WAIT_SECONDS`), the value that Edge gives the durable.
   Any other value, such as 29 or 31, is refused with a message that names Edge's fixed durable.
 
