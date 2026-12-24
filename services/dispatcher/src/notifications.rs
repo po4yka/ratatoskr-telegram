@@ -28,12 +28,18 @@ use crate::projection::summary::{analysis_button, compose_summary};
 /// reply would be delivered and each request would time out.
 const INBOX_PREFIX: &str = "_INBOX_telegram";
 
+/// How long one request for a message waits at the bus.
+const PULL_EXPIRY: Duration = Duration::from_secs(30);
+/// How often the bus confirms a waiting request. The loop ends after two missed ones, so a lost
+/// connection shows in the readiness after 10 seconds.
+const PULL_HEARTBEAT: Duration = Duration::from_secs(5);
+
 /// How long a notification waits when its analysis cannot be read.
 const ANALYSIS_RETRY_PAUSE: Duration = Duration::from_secs(30);
 
 /// How many deliveries wait for the analysis before the notification goes out without it.
 const MAX_ANALYSIS_ATTEMPTS: i64 = 5;
-/// The whole read, below the 30 seconds after which `JetStream` delivers the message again.
+/// The most that one read may take, because the notifications behind it wait.
 const ANALYSIS_READ_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Safe startup failure class with no endpoint, path, provider response, or credential detail.
@@ -256,7 +262,6 @@ pub async fn supervise_until_shutdown(
                     database.clone(),
                     bot_id,
                     &reader,
-                    config.fetch_batch,
                     std::sync::Arc::clone(&runtime),
                     &mut shutdown,
                 )
@@ -285,15 +290,16 @@ pub async fn supervise_until_shutdown(
 
 /// Run one verified consumer until its transport stream is interrupted. Database admission
 /// commits before ack; the supervisor performs the next durable lookup.
-async fn consume_until_interrupted(
+pub async fn consume_until_interrupted(
     consumer: jetstream::consumer::PullConsumer,
     database: Database,
     bot_id: i64,
     reader: &AnalysisReader,
-    fetch_batch: u32,
     runtime: std::sync::Arc<telegram_http::RuntimeState>,
     shutdown: &mut tokio::sync::watch::Receiver<bool>,
 ) -> bool {
+    let ack_wait = consumer.cached_info().config.ack_wait;
+    // One message for each request: a message that waits in this process uses up its ack wait.
     let stream = tokio::select! {
         biased;
         result = shutdown.changed() => {
@@ -301,7 +307,9 @@ async fn consume_until_interrupted(
         }
         stream = consumer
             .stream()
-            .max_messages_per_batch(usize::try_from(fetch_batch).unwrap_or(32))
+            .max_messages_per_batch(1)
+            .expires(PULL_EXPIRY)
+            .heartbeat(PULL_HEARTBEAT)
             .messages() => stream,
     };
     let Ok(mut messages) = stream else {
@@ -332,13 +340,17 @@ async fn consume_until_interrupted(
             stream_sequence: info.as_ref().map(|info| info.stream_sequence),
             attempt: info.as_ref().map_or(1, |info| info.delivered),
         };
-        let disposition = process_delivery(
-            &database,
-            bot_id,
-            Some(reader),
-            delivery,
-            message.payload.as_ref(),
-            jiff::Timestamp::now().as_second(),
+        let disposition = with_progress(
+            &message,
+            ack_wait,
+            process_delivery(
+                &database,
+                bot_id,
+                Some(reader),
+                delivery,
+                message.payload.as_ref(),
+                jiff::Timestamp::now().as_second(),
+            ),
         )
         .await;
         let ack = match disposition {
@@ -354,6 +366,26 @@ async fn consume_until_interrupted(
     }
     runtime.set_notification_reachable(false);
     false
+}
+
+/// Run `work` to its end, and tell the bus three times in each `ack_wait` that it still runs.
+async fn with_progress<T>(
+    message: &jetstream::Message,
+    ack_wait: Duration,
+    work: impl Future<Output = T>,
+) -> T {
+    let period = (ack_wait / 3).max(Duration::from_millis(100));
+    let mut progress = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            output = &mut work => return output,
+            _ = progress.tick() => {
+                // Without this report the bus delivers the message again, which is harmless.
+                let _ = message.ack_with(jetstream::AckKind::Progress).await;
+            }
+        }
+    }
 }
 
 /// Parse and admit one payload, without a reader for the analysis that it may announce.

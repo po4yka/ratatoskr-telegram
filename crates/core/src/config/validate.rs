@@ -126,13 +126,6 @@ fn notification_bus_violations(role: RuntimeRole, config: &TelegramConfig) -> Ve
             found.push(Violation { key, env_var, rule: "must equal the canonical fleet value; wildcards and alternate topology are refused" });
         }
     }
-    if bus.fetch_batch == 0 || bus.fetch_batch > 256 {
-        found.push(Violation {
-            key: "notification_bus.fetch_batch",
-            env_var: "RATATOSKR__NOTIFICATION_BUS__FETCH_BATCH",
-            rule: "must be 1..=256",
-        });
-    }
     if bus.ack_wait_seconds != NOTIFICATION_ACK_WAIT_SECONDS {
         found.push(Violation {
             key: "notification_bus.ack_wait_seconds",

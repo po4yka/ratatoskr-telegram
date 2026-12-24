@@ -73,6 +73,9 @@ according to the preferences that the recipient set with `/settings`.
   chat ends in a permanent failure, without endless retry.
 - The bus message is acknowledged after the decision commits. An invalid message is terminated. When the
   database fails, the message is redelivered after 2 seconds.
+- One notification is open at a time: the dispatcher asks for the next one when it has answered the last,
+  and reports progress every third of the ack wait. So a slow Platform or a queue causes no redelivery, and
+  the delivery count of a notification is the count of its own tries.
 
 ## NATS connection
 
@@ -81,11 +84,17 @@ according to the preferences that the recipient set with `/settings`.
 - The connection uses the inbox prefix `_INBOX_telegram`, defined once. The dispatcher needs no
   subscription wider than `_INBOX_telegram.>`. With the default prefix, the JetStream requests get no
   reply and time out.
+- When the bus is lost while the dispatcher waits for a notification, the readiness check
+  `notification_bus` fails within about 10 seconds. The dispatcher connects again every second and goes on
+  after the return of the bus.
+- The dispatcher does not use the fleet crate `ratatoskr-service-runtime`. This is the only consumer here
+  and nothing is published to the bus, and the crate gives a consumer neither the stream sequence, which is
+  stored for a refused message, nor the backlog, which is a metric.
 - `deploy/nats/identity.conf` is a copy of the `TELEGRAM` stanza in Platform's `ratatoskr.conf`. The two
   match except for comments, whitespace and the nkey.
 
 Tests: `services/webhook/tests/settings.rs`, `services/dispatcher/tests/notifications.rs`,
-`services/dispatcher/tests/analysis_ready.rs`,
+`services/dispatcher/tests/analysis_ready.rs`, `services/dispatcher/tests/notification_pull.rs`,
 `services/dispatcher/tests/inbox_prefix.rs`, `services/dispatcher/tests/runtime.rs`,
 `crates/persistence/tests/notification_admission.rs`,
 `crates/persistence/tests/notification_preferences.rs`,

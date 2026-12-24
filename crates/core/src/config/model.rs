@@ -306,9 +306,6 @@ pub struct NotificationBusConfig {
     /// Exact fleet subject; wildcards are refused.
     #[serde(default = "default_notification_subject")]
     pub subject: String,
-    /// Maximum messages fetched per pull.
-    #[serde(default = "default_notification_fetch_batch")]
-    pub fetch_batch: u32,
     /// Consumer ack deadline used when verifying the Platform topology.
     #[serde(default = "default_notification_ack_wait_seconds")]
     pub ack_wait_seconds: u64,
@@ -330,7 +327,6 @@ impl Default for NotificationBusConfig {
             stream: default_notification_stream(),
             durable: default_notification_durable(),
             subject: default_notification_subject(),
-            fetch_batch: default_notification_fetch_batch(),
             ack_wait_seconds: default_notification_ack_wait_seconds(),
             credentials_file: None,
         }
@@ -349,9 +345,6 @@ fn default_notification_durable() -> String {
 }
 fn default_notification_subject() -> String {
     "evt.platform.notification.raised.v1".to_owned()
-}
-const fn default_notification_fetch_batch() -> u32 {
-    32
 }
 const fn default_notification_ack_wait_seconds() -> u64 {
     NOTIFICATION_ACK_WAIT_SECONDS

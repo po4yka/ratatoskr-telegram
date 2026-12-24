@@ -45,7 +45,6 @@ fn seed_dispatcher(jail: &mut Jail, credentials: &std::path::Path) {
         "RATATOSKR__NOTIFICATION_BUS__SUBJECT",
         "evt.platform.notification.raised.v1",
     );
-    jail.set_env("RATATOSKR__NOTIFICATION_BUS__FETCH_BATCH", "32");
     jail.set_env(
         "RATATOSKR__NOTIFICATION_BUS__CREDENTIALS_FILE",
         credentials.to_string_lossy().as_ref(),
@@ -73,18 +72,13 @@ fn canonical_notification_bus_configuration_is_finite_and_redacted() {
 }
 
 #[test]
-fn wildcard_zero_remote_plaintext_and_conflicting_secret_sources_are_refused() {
+fn wildcard_remote_plaintext_and_conflicting_secret_sources_are_refused() {
     let credentials = credential_fixture("invalid-nats-creds");
     for (key, value, expected) in [
         (
             "RATATOSKR__NOTIFICATION_BUS__SUBJECT",
             "evt.>",
             "notification_bus.subject",
-        ),
-        (
-            "RATATOSKR__NOTIFICATION_BUS__FETCH_BATCH",
-            "0",
-            "notification_bus.fetch_batch",
         ),
         (
             "RATATOSKR__NOTIFICATION_BUS__ENDPOINT",
