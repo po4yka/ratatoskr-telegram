@@ -108,7 +108,7 @@ async fn issue_code(State(harness): State<Arc<Harness>>, Json(body): Json<Value>
             error(StatusCode::NOT_FOUND, "platform.resource.not_found")
         }
         Codes::Issued | Codes::AfterExchange => {
-            let expires_at = jiff::Timestamp::now()
+            let expires_at = jiff::Timestamp::now() // wall-clock: the worker compares the expiry with real time
                 + jiff::SignedDuration::try_from(harness.lifetime).expect("a small lifetime");
             (
                 StatusCode::CREATED,
