@@ -25,6 +25,7 @@
 mod admin;
 mod identity;
 mod lifecycle;
+mod prober;
 mod public;
 mod shutdown;
 
@@ -45,17 +46,10 @@ pub use crate::shutdown::{
     Served, ShutdownOutcome, StopCause, drain_and_close, serve, serve_until_stopped,
 };
 
-/// How often the database prober asks whether the dependency is still there.
-///
-/// Five seconds: long enough that the probe is not itself load, short enough that a readiness state
-/// is never more than one scrape interval stale.
-const DATABASE_PROBE_INTERVAL: Duration = Duration::from_secs(5);
-
 struct RunningTasks {
     admin: Served,
     public: Option<Served>,
     background: BackgroundRuntime,
-    prober: Option<tokio::task::JoinHandle<()>>,
 }
 
 /// The whole process lifecycle for one runtime role. Each binary's `main` is this call and nothing
@@ -81,7 +75,7 @@ struct RunningTasks {
 /// 7. [`RuntimeState::mark_startup_complete`] — readiness flips to 200.
 /// 8. Serve until SIGTERM or SIGINT, or until a background worker ends on its own
 ///    ([`serve_until_stopped`]), then [`drain_and_close`].
-/// 9. Stop the prober, close the pool, `TelemetryGuard::shutdown()`; exit `0` after a signal and `1`
+/// 9. Close the pool, `TelemetryGuard::shutdown()`; exit `0` after a signal and `1`
 ///    after a dead worker, so that the service manager starts a new process.
 pub async fn run<F, Fut>(role: telegram_core::RuntimeRole, build: F) -> ExitCode
 where
@@ -133,7 +127,10 @@ where
     // The role's router and workers come from its factory, on prepared ground. The factory runs
     // inside the startup span so its failures carry the same fields as every other startup record.
     let context = public_context(&config, database.as_ref(), &runtime);
-    let RoleRuntime { public, background } = match startup.in_scope(|| build(context)).await {
+    let RoleRuntime {
+        public,
+        mut background,
+    } = match startup.in_scope(|| build(context)).await {
         Ok(assembled) => assembled,
         Err(error) => {
             error.log();
@@ -166,9 +163,12 @@ where
         return ExitCode::FAILURE;
     };
 
-    let prober = database
-        .as_ref()
-        .map(|database| spawn_database_prober(Arc::new(database.clone()), Arc::clone(&runtime)));
+    if let Some(database) = database.clone() {
+        prober::spawn_database_prober(&mut background, Arc::clone(&runtime), move || {
+            let database = database.clone();
+            async move { database.ping().await.is_ok() }
+        });
+    }
 
     runtime.mark_startup_complete();
     startup.record("duration_ms", duration_ms(started.elapsed()));
@@ -179,7 +179,6 @@ where
         admin,
         public,
         background,
-        prober,
     };
     serve_and_tear_down(
         &runtime,
@@ -224,7 +223,7 @@ fn record_startup_complete(
 }
 
 /// Serve until something stops the process, then run the documented teardown in its documented order:
-/// drain listeners, stop the prober, close the pool after the grace window, shut telemetry down.
+/// drain listeners and workers, close the pool after the grace window, shut telemetry down.
 async fn serve_and_tear_down(
     runtime: &Arc<RuntimeState>,
     shutdown_config: &telegram_core::config::ShutdownConfig,
@@ -246,10 +245,6 @@ async fn serve_and_tear_down(
     )
     .await;
 
-    if let Some(prober) = running.prober {
-        prober.abort();
-        let _ = prober.await;
-    }
     // After the listener stopped accepting and the grace window closed, so an in-flight request
     // kept its connection for its whole life.
     close_database(database).await;
@@ -403,23 +398,6 @@ const fn role_requires_database(role: telegram_core::RuntimeRole) -> bool {
         role,
         telegram_core::RuntimeRole::Webhook | telegram_core::RuntimeRole::Dispatcher
     )
-}
-
-/// Probe the database on a fixed interval until the task is aborted.
-fn spawn_database_prober(
-    database: Arc<telegram_persistence::Database>,
-    runtime: Arc<RuntimeState>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(DATABASE_PROBE_INTERVAL);
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        // The first tick fires immediately; the pre-bind probe already covered it.
-        ticker.tick().await;
-        loop {
-            ticker.tick().await;
-            runtime.set_database_reachable(database.ping().await.is_ok());
-        }
-    })
 }
 
 /// Bind the admin listener.

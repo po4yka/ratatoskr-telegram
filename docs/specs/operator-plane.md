@@ -28,9 +28,9 @@ Only the operator reaches it.
 - The database probe runs in the background every 5 seconds. A readiness request never opens a
   connection.
 - The dispatcher sends no notification while its durable cannot be opened.
-- `background_worker` covers the update worker of the webhook, and the sender, the projection consumer,
-  the operation follower and the notification consumer of the dispatcher. It never recovers in the same
-  process, see [A worker that ends](#a-worker-that-ends).
+- `background_worker` covers the database probe of both roles, the update worker of the webhook, and the
+  sender, the projection consumer, the operation follower and the notification consumer of the
+  dispatcher. It never recovers in the same process, see [A worker that ends](#a-worker-that-ends).
 - Answers name stable dependency classes only. They never hold an address, a subject beyond the public
   contract, a credential, notification content or a user id.
 
