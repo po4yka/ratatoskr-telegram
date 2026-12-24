@@ -178,3 +178,35 @@ async fn settings_commands_inspect_and_update_notification_policy() {
 
     database.cleanup().await.expect("cleanup");
 }
+
+/// Every class that a producer may raise has its own switch, the newest ones included.
+#[tokio::test]
+async fn the_classes_of_budgets_and_sites_have_their_own_switch() {
+    let database = TestDatabase::create().await.expect("database");
+    database
+        .database
+        .ensure_identity(OWNER, &IdentityProfile::default())
+        .await
+        .expect("owner identity");
+    let (intake, mut receiver) = Intake::new(
+        IntakeSettings {
+            secret: SecretString::new(SECRET.into()),
+            max_body_bytes: 4096,
+            bot_id: BOT_ID,
+            queue_capacity: 16,
+        },
+        database.database.clone(),
+    );
+
+    for (id, class) in [(1, "budget_reached"), (2, "site_published")] {
+        let command = format!("/settings notification {class} off");
+        deliver(&intake, &mut receiver, update(id, OWNER, OWNER, &command)).await;
+        let preference = database
+            .database
+            .notification_preferences(OWNER, OWNER)
+            .await
+            .expect("read")
+            .expect("preference");
+        assert_eq!(preference.class_enabled(class), Some(false), "{class}");
+    }
+}

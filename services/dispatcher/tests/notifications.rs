@@ -256,6 +256,14 @@ async fn malformed_notification_evidence_and_metrics_are_content_free() {
         5,
         &DeliveryOutcome::RetryWithBackoff { delay_secs: 2 },
     );
+    for class in ["budget_reached", "site_published"] {
+        ratatoskr_telegram_dispatcher::notifications::record_delivery_outcome(
+            Some(class),
+            1,
+            5,
+            &DeliveryOutcome::Sent,
+        );
+    }
     ratatoskr_telegram_dispatcher::notifications::record_consumer_progress(7);
     let disposition = ratatoskr_telegram_dispatcher::notifications::process_payload(
         &database.database,
@@ -330,6 +338,12 @@ async fn malformed_notification_evidence_and_metrics_are_content_free() {
         );
     }
     assert!(exposition.contains("class=\"other\""));
+    for class in ["budget_reached", "site_published"] {
+        assert!(
+            exposition.contains(&format!("class=\"{class}\"")),
+            "missing {class}: {exposition}"
+        );
+    }
     assert!(exposition.contains("telegram_notification_backlog 7"));
     assert!(exposition.contains("telegram_notification_lag 8"));
     assert!(!exposition.contains("carrier_pigeon"));

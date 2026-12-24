@@ -14,7 +14,10 @@ according to the preferences that the recipient set with `/settings`.
 | `/settings high-priority-bypass on\|off` | Whether high priority passes quiet hours |
 
 - The known classes are `operation_completed`, `operation_failed`, `analysis_ready`, `backup_outcome`,
-  `watch_triggered` and `archive_imported`.
+  `watch_triggered`, `archive_imported`, `budget_reached` (a spending limit for AI work was reached) and
+  `site_published` (a new release of a site became current). The list is the registry of the
+  [notification contract](https://github.com/po4yka/ratatoskr-contracts/blob/main/docs/specs/notification-contracts.md),
+  and the metrics name a class only when it is in that list.
 - The policy belongs to one user and one bound private chat. The access gate checks both on every update,
   so another user or chat cannot change it. A change of one class leaves the others as they are.
 - A wrong form, such as equal or out-of-range times or an unknown class, gets one usage reply and stores

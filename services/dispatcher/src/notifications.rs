@@ -7,7 +7,9 @@ use async_nats::jetstream;
 use futures_util::StreamExt as _;
 use metrics::{counter, gauge};
 use ratatoskr_event_envelope::EventEnvelope;
-use ratatoskr_notification_contracts::{NotificationPriority, NotificationRaised};
+use ratatoskr_notification_contracts::{
+    NotificationClass, NotificationPriority, NotificationRaised,
+};
 use telegram_core::config::{NOTIFICATION_ACK_WAIT_SECONDS, NotificationBusConfig};
 use telegram_persistence::notification_delivery::{
     NewNotificationDelivery, NotificationAdmissionResult, NotificationDecisionOutcome,
@@ -62,16 +64,14 @@ pub enum TransportDisposition {
     Nak,
 }
 
+/// The class as a metric label: a class of the registry, or `other` for any that this build does not
+/// know, so that a producer cannot add labels.
 fn safe_class(class: &str) -> &'static str {
-    match class {
-        "operation_completed" => "operation_completed",
-        "operation_failed" => "operation_failed",
-        "analysis_ready" => "analysis_ready",
-        "backup_outcome" => "backup_outcome",
-        "watch_triggered" => "watch_triggered",
-        "archive_imported" => "archive_imported",
-        _ => "other",
-    }
+    NotificationClass::KNOWN
+        .iter()
+        .copied()
+        .find(|known| *known == class)
+        .unwrap_or("other")
 }
 
 fn record_outcome(outcome: &'static str, class: &str) {
