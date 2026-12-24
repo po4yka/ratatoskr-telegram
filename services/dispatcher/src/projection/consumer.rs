@@ -44,6 +44,8 @@ pub struct ProjectionConsumer {
     pub(crate) render_interval_secs: u64,
     /// The serving bot's username, when known; deep-link buttons need it.
     pub(crate) bot_username: Option<String>,
+    /// Where the web client lives, when configured; the button of a summary needs it.
+    pub(crate) web_base_url: Option<url::Url>,
 }
 
 impl std::fmt::Debug for ProjectionConsumer {
@@ -70,7 +72,15 @@ impl ProjectionConsumer {
             clock,
             render_interval_secs,
             bot_username,
+            web_base_url: None,
         }
+    }
+
+    /// Link a finished analysis to its page under `web_base_url`.
+    #[must_use]
+    pub fn with_web_base_url(mut self, web_base_url: Option<url::Url>) -> Self {
+        self.web_base_url = web_base_url;
+        self
     }
 
     /// Run one event through the guards: render, hash, and the transactional accept.
@@ -93,6 +103,7 @@ impl ProjectionConsumer {
                 event,
                 intent.as_ref(),
                 self.bot_username.as_deref(),
+                self.web_base_url.as_ref(),
             )
         } else {
             MessagePayload::text(body)
@@ -109,6 +120,7 @@ impl ProjectionConsumer {
                     event_id: event.event_id,
                     occurred_at_secs: event.occurred_at_secs,
                     terminal: event.status.is_terminal(),
+                    late_result: event.late_result,
                     payload_json: &payload_json,
                     content_hash: &content_hash,
                     correlation_id: &event.correlation_id,

@@ -149,6 +149,26 @@ impl Database {
         })
     }
 
+    /// The enabled Telegram user that is bound to the Platform user `internal_user_id`.
+    ///
+    /// # Errors
+    ///
+    /// [`PersistenceError::Query`] if the lookup fails.
+    pub async fn telegram_user_of(
+        &self,
+        internal_user_id: Uuid,
+    ) -> Result<Option<i64>, PersistenceError> {
+        sqlx::query_scalar(
+            "select telegram_user_id from telegram.identities
+             where internal_user_id = $1 and access_state = 'enabled'
+             order by telegram_user_id limit 1",
+        )
+        .bind(internal_user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(PersistenceError::Query)
+    }
+
     /// Bind the identity of `telegram_user_id` to the Platform user `internal_user_id`.
     ///
     /// Platform is authoritative: a changed mapping overwrites the stored one, and an unchanged

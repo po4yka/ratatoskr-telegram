@@ -157,6 +157,8 @@ fn running_event(operation: Uuid, event_id: Uuid, occurred_at: i64, stage: &str)
             message: "tick".to_owned(),
         }],
         message: None,
+        result: ratatoskr_telegram_dispatcher::projection::CaptureResult::Unstated,
+        late_result: false,
     }
 }
 

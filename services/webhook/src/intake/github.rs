@@ -241,6 +241,7 @@ fn message_job(
         text,
         parse_mode: Some("HTML".to_owned()),
         reply_markup,
+        reply_to_message_id: None,
     };
     let content_hash = payload.canonical()?;
     Ok(telegram_persistence::outbound_jobs::NewOutboundJob {

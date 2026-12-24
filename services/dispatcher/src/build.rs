@@ -138,6 +138,7 @@ pub async fn build(context: PublicContext) -> Result<RoleRuntime, TelegramError>
         client,
         Some(Arc::clone(&sessions)),
         username,
+        platform.web_base_url.clone(),
     );
 
     let notification_shutdown = runtime.background.cancel_receiver();
@@ -147,6 +148,10 @@ pub async fn build(context: PublicContext) -> Result<RoleRuntime, TelegramError>
             context.config.notification_bus.clone(),
             database.clone(),
             bot_id,
+            crate::notifications::AnalysisReader {
+                sessions,
+                web_base_url: platform.web_base_url.clone(),
+            },
             Arc::clone(&context.runtime),
             notification_shutdown,
         ),
@@ -170,11 +175,11 @@ pub fn spawn_runtime(
     database: &Database,
     client: bot_api::Client,
 ) -> DispatcherRuntime {
-    spawn_runtime_with(config, database, client, None, None)
+    spawn_runtime_with(config, database, client, None, None, None)
 }
 
 /// The full composition: as [`spawn_runtime`], plus the Platform half production wires - the
-/// follower's session source and the bot username the terminal composer uses.
+/// follower's session source, and the bot username and web address the terminal composer uses.
 #[must_use]
 pub fn spawn_runtime_with(
     config: DispatcherConfig,
@@ -182,6 +187,7 @@ pub fn spawn_runtime_with(
     client: bot_api::Client,
     sessions: Option<Arc<platform_api::session::SessionSource>>,
     bot_username: Option<String>,
+    web_base_url: Option<url::Url>,
 ) -> DispatcherRuntime {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let limiter = Arc::new(DeliveryLimiter::new(
@@ -207,7 +213,8 @@ pub fn spawn_runtime_with(
         clock,
         config.render_interval_secs,
         bot_username,
-    );
+    )
+    .with_web_base_url(web_base_url);
 
     let (feed, receiver) = tokio::sync::mpsc::channel(PROJECTION_FEED_CAPACITY);
     let (cancel, shutdown) = tokio::sync::watch::channel(false);

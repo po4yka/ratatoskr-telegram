@@ -41,17 +41,23 @@ back, no storm of edits, and one final render. The follower that reads the strea
 - The first terminal event sets the terminal flag of the binding and inserts the final render in one
   transaction. Later events for the binding are dropped and counted, so nothing overwrites the final
   render and it exists exactly once.
+- One event may still change a terminal message: the late result of the same capture, which the follower
+  brings when Platform could not give it at the end ([Article capture](article-capture.md)). It needs a
+  terminal binding, takes the next revision, supersedes an edit that still waits, and moves no watermark.
 
 ## Rendering
 
-- The status decides the lead of the message. The stage name never decides anything; it is only shown.
+- The status decides the lead of the message, with two exceptions: a running operation in the stage
+  `analysis` shows "Text saved, analysing", and the result of a finished capture has its own text
+  ([Article capture](article-capture.md)). Every other stage name is only shown.
 - Stage names, messages, errors and warnings from a producer pass through an HTML escaper. Markup in
   them shows as text.
 - The body is at most 3900 characters. It shows at most three error lines and three warning lines, then
   "+N more". The progress stream carries no error or warning lines today, so a followed operation shows
   the producer's message only.
 - Only the final render can have a link to the source address and a button. The button is one deep link
-  with an opaque token from the records of this service. Non-terminal renders have neither.
+  with an opaque token from the records of this service, or the page of the analysis in the web client.
+  Non-terminal renders have neither.
 - A final render that only adds markup to the same text is still sent.
 
 ## Progress stream
@@ -65,6 +71,6 @@ back, no storm of edits, and one final render. The follower that reads the strea
 - An operation that stays queued for longer than the call timeout is followed over one connection,
   without reconnects and without a `follow_frame_failed` log line, until its terminal frame.
 
-Tests: `services/dispatcher/tests/projection.rs`, `crates/persistence/tests/projection_accept.rs`,
+Tests: `services/dispatcher/tests/projection.rs`, `services/dispatcher/tests/capture_result.rs`, `crates/persistence/tests/projection_accept.rs`,
 `crates/platform-api/tests/stream_timeouts.rs`, `services/dispatcher/tests/follow/slow_stream.rs`,
 `crates/persistence/tests/message_bindings.rs`.

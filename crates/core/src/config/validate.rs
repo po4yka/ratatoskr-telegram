@@ -636,6 +636,21 @@ fn platform_value_violations(config: &TelegramConfig) -> Vec<Violation> {
             rule: "must be 1..=60 seconds; the whole call must outlive nothing it waits on",
         });
     }
+    if platform.web_base_url.as_ref().is_some_and(|web| {
+        web.scheme() != "https"
+            || web.host().is_none()
+            || !web.username().is_empty()
+            || web.password().is_some()
+            || web.query().is_some()
+            || web.fragment().is_some()
+    }) {
+        found.push(Violation {
+            key: "platform.web_base_url",
+            env_var: "RATATOSKR__PLATFORM__WEB_BASE_URL",
+            rule: "must be an https address without credentials, query or fragment; Telegram \
+                   refuses a button to any other",
+        });
+    }
     if platform.audience.is_empty() || platform.audience.len() > 128 {
         found.push(Violation {
             key: "platform.audience",

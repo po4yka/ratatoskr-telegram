@@ -49,7 +49,16 @@ according to the preferences that the recipient set with `/settings`.
 ## Message
 
 - The message holds the title and the optional detail, both escaped, so they cannot add tags, links or
-  buttons. It holds no link or button of its own.
+  buttons. Except for a ready analysis, it holds no link or button of its own.
+- `analysis_ready` announces an analysis that was deferred when its capture ended. When it names one in
+  `analysis_ref`, the message shows that analysis as [Article capture](article-capture.md) describes it,
+  without the "Source" link, read with the session of the recipient.
+- When Platform does not know the analysis, the message holds the title and the detail only. When
+  Platform cannot answer, the bus message is redelivered after 30 seconds; the fifth delivery sends the
+  title and the detail, with the button to the page of the analysis when the web address is configured.
+  One read takes at most 20 seconds.
+- A message that names an operation in `operation_ref` answers the message of that operation in the same
+  chat. Without such a message, or after the person deleted it, it stands alone.
 - A raw domain payload, credential, provider error, username, URL with a secret or trace is never
   rendered or logged.
 
@@ -73,6 +82,7 @@ according to the preferences that the recipient set with `/settings`.
   match except for comments, whitespace and the nkey.
 
 Tests: `services/webhook/tests/settings.rs`, `services/dispatcher/tests/notifications.rs`,
+`services/dispatcher/tests/analysis_ready.rs`,
 `services/dispatcher/tests/inbox_prefix.rs`, `services/dispatcher/tests/runtime.rs`,
 `crates/persistence/tests/notification_admission.rs`,
 `crates/persistence/tests/notification_preferences.rs`,

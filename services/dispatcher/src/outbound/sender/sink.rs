@@ -97,6 +97,11 @@ fn options_of(payload: &MessagePayload) -> bot_api::MessageOptions {
     bot_api::MessageOptions {
         parse_mode: payload.parse_mode.clone(),
         reply_markup: payload.reply_markup.clone(),
+        // An id beyond the wire type names no message, so the text goes out alone.
+        reply_to: payload
+            .reply_to_message_id
+            .and_then(|id| i32::try_from(id).ok())
+            .map(MessageId),
     }
 }
 

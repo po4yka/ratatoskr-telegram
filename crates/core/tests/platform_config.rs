@@ -207,3 +207,35 @@ fn an_explicitly_empty_audience_is_still_refused() {
         Ok(())
     });
 }
+
+/// The address of the web client becomes a button, and Telegram refuses a button without https. The
+/// report names the key and never the value.
+#[test]
+fn the_web_address_is_a_plain_https_address() {
+    for (value, valid) in [
+        ("https://web.example.test", true),
+        ("https://web.example.test/app/", true),
+        ("http://127.0.0.1:8080", false),
+        ("https://hidden@web.example.test", false),
+        ("https://web.example.test/?hidden=1", false),
+        ("https://web.example.test/#hidden", false),
+    ] {
+        Jail::expect_with(|jail| {
+            jail.clear_env();
+            jail.set_env("RATATOSKR__PLATFORM__WEB_BASE_URL", value);
+            let report = config::load_from(
+                RuntimeRole::Dispatcher,
+                config::figment(RuntimeRole::Dispatcher),
+            )
+            .expect_err("the signing key is absent in every case")
+            .report(RuntimeRole::Dispatcher);
+            assert_eq!(
+                report.contains("platform.web_base_url"),
+                !valid,
+                "{value}: {report}"
+            );
+            assert!(!report.contains("hidden"), "{report}");
+            Ok(())
+        });
+    }
+}

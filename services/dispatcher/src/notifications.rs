@@ -7,21 +7,34 @@ use async_nats::jetstream;
 use futures_util::StreamExt as _;
 use metrics::{counter, gauge};
 use ratatoskr_event_envelope::EventEnvelope;
-use ratatoskr_notification_contracts::{NotificationPriority, NotificationRaised};
+use ratatoskr_notification_contracts::{
+    NotificationClass, NotificationPriority, NotificationRaised,
+};
 use telegram_core::config::{NOTIFICATION_ACK_WAIT_SECONDS, NotificationBusConfig};
 use telegram_persistence::notification_delivery::{
     NewNotificationDelivery, NotificationAdmissionResult, NotificationDecisionOutcome,
 };
+use telegram_persistence::outbound_jobs::MessagePayload;
 use telegram_persistence::{Database, PersistenceError};
 use telegram_telemetry::metrics::{
     TELEGRAM_NOTIFICATION_BACKLOG, TELEGRAM_NOTIFICATION_EVENTS_TOTAL, TELEGRAM_NOTIFICATION_LAG,
 };
+
+use crate::projection::summary::{analysis_button, compose_summary};
 
 /// The reply namespace of this identity. Platform's ACL lets the Telegram stanza subscribe to
 /// `_INBOX_telegram.>` and nothing else (XR-021 CONTRACTS.md section R3-01), so every connection
 /// the dispatcher opens sets it with `custom_inbox_prefix`; with the default prefix no `JetStream`
 /// reply would be delivered and each request would time out.
 const INBOX_PREFIX: &str = "_INBOX_telegram";
+
+/// How long a notification waits when its analysis cannot be read.
+const ANALYSIS_RETRY_PAUSE: Duration = Duration::from_secs(30);
+
+/// How many deliveries wait for the analysis before the notification goes out without it.
+const MAX_ANALYSIS_ATTEMPTS: i64 = 5;
+/// The whole read, below the 30 seconds after which `JetStream` delivers the message again.
+const ANALYSIS_READ_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Safe startup failure class with no endpoint, path, provider response, or credential detail.
 #[derive(Debug, Clone, Copy, thiserror::Error)]
@@ -56,6 +69,8 @@ impl NotificationBusError {
 pub enum TransportDisposition {
     /// Processing committed or was a harmless duplicate.
     Ack,
+    /// The analysis it announces cannot be read now; deliver it again after a longer pause.
+    Later,
     /// Permanent malformed input was reduced to content-free evidence.
     Term,
     /// A transient database failure must be redelivered after a bounded pause.
@@ -132,6 +147,7 @@ pub fn render_notification(
         text,
         parse_mode: Some("HTML".to_owned()),
         reply_markup: None,
+        reply_to_message_id: None,
     }
 }
 
@@ -217,6 +233,7 @@ pub async fn supervise_until_shutdown(
     config: NotificationBusConfig,
     database: Database,
     bot_id: i64,
+    reader: AnalysisReader,
     runtime: std::sync::Arc<telegram_http::RuntimeState>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
@@ -240,6 +257,7 @@ pub async fn supervise_until_shutdown(
                     consumer,
                     database.clone(),
                     bot_id,
+                    &reader,
                     config.fetch_batch,
                     std::sync::Arc::clone(&runtime),
                     &mut shutdown,
@@ -273,6 +291,7 @@ async fn consume_until_interrupted(
     consumer: jetstream::consumer::PullConsumer,
     database: Database,
     bot_id: i64,
+    reader: &AnalysisReader,
     fetch_batch: u32,
     runtime: std::sync::Arc<telegram_http::RuntimeState>,
     shutdown: &mut tokio::sync::watch::Receiver<bool>,
@@ -311,11 +330,15 @@ async fn consume_until_interrupted(
         if let Some(info) = info.as_ref() {
             record_consumer_progress(info.pending);
         }
-        let sequence = info.as_ref().map(|info| info.stream_sequence);
-        let disposition = process_payload(
+        let delivery = Delivery {
+            stream_sequence: info.as_ref().map(|info| info.stream_sequence),
+            attempt: info.as_ref().map_or(1, |info| info.delivered),
+        };
+        let disposition = process_delivery(
             &database,
             bot_id,
-            sequence,
+            Some(reader),
+            delivery,
             message.payload.as_ref(),
             jiff::Timestamp::now().as_second(),
         )
@@ -323,6 +346,7 @@ async fn consume_until_interrupted(
         let ack = match disposition {
             TransportDisposition::Ack => jetstream::AckKind::Ack,
             TransportDisposition::Term => jetstream::AckKind::Term,
+            TransportDisposition::Later => jetstream::AckKind::Nak(Some(ANALYSIS_RETRY_PAUSE)),
             TransportDisposition::Nak => jetstream::AckKind::Nak(Some(Duration::from_secs(2))),
         };
         if message.ack_with(ack).await.is_err() {
@@ -334,7 +358,7 @@ async fn consume_until_interrupted(
     false
 }
 
-/// Parse and admit one payload with no transport side effect. The real loop and tests share it.
+/// Parse and admit one payload, without a reader for the analysis that it may announce.
 pub async fn process_payload(
     database: &Database,
     bot_id: i64,
@@ -342,6 +366,41 @@ pub async fn process_payload(
     bytes: &[u8],
     now: i64,
 ) -> TransportDisposition {
+    let delivery = Delivery {
+        stream_sequence,
+        attempt: 1,
+    };
+    process_delivery(database, bot_id, None, delivery, bytes, now).await
+}
+
+/// How `JetStream` handed one message over.
+#[derive(Debug, Clone, Copy)]
+pub struct Delivery {
+    /// The position in the stream, kept as evidence of a refused message.
+    pub stream_sequence: Option<u64>,
+    /// Which delivery of the message this is, from one.
+    pub attempt: i64,
+}
+
+/// Reads the analysis that a notification announces, as its recipient.
+#[derive(Debug, Clone)]
+pub struct AnalysisReader {
+    /// The sessions of the recipients.
+    pub sessions: std::sync::Arc<platform_api::session::SessionSource>,
+    /// Where the web client lives, when configured.
+    pub web_base_url: Option<url::Url>,
+}
+
+/// Parse and admit one payload with no transport side effect. The real loop and tests share it.
+pub async fn process_delivery(
+    database: &Database,
+    bot_id: i64,
+    reader: Option<&AnalysisReader>,
+    delivery: Delivery,
+    bytes: &[u8],
+    now: i64,
+) -> TransportDisposition {
+    let stream_sequence = delivery.stream_sequence;
     let Ok(envelope) = EventEnvelope::from_json(bytes) else {
         record_outcome("received", "other");
         return permanent_failure(database, stream_sequence, None, "invalid_envelope", now).await;
@@ -384,6 +443,13 @@ pub async fn process_payload(
         )
         .await;
     }
+    let payload = match announce(database, reader, &notification, delivery.attempt).await {
+        Ok(payload) => payload,
+        Err(disposition) => {
+            record_outcome("retry", metric_class);
+            return disposition;
+        }
+    };
     let quiet_hint_seconds = notification
         .quiet_hours
         .map(|hint| (hint.start_offset_seconds(), hint.end_offset_seconds()));
@@ -396,11 +462,24 @@ pub async fn process_payload(
         class: notification.class.as_str().to_owned(),
         priority_high: matches!(notification.priority_hint, Some(NotificationPriority::High)),
         quiet_hint_seconds,
-        payload: render_notification(&notification),
+        payload,
+        operation_id: notification
+            .operation_ref
+            .as_ref()
+            .and_then(|reference| reference.to_wire().strip_prefix("operation:")?.parse().ok()),
         correlation_id: Some(envelope.correlation_id.to_wire()),
         occurred_at: envelope.occurred_at.as_jiff().as_second(),
     };
-    match database.admit_notification(&delivery, now).await {
+    let admission = database.admit_notification(&delivery, now).await;
+    settle(admission, metric_class)
+}
+
+/// Count what the admission decided, and answer the transport.
+fn settle(
+    admission: Result<NotificationAdmissionResult, PersistenceError>,
+    metric_class: &str,
+) -> TransportDisposition {
+    match admission {
         Ok(
             NotificationAdmissionResult::DuplicateTransport
             | NotificationAdmissionResult::DuplicateNotification,
@@ -429,6 +508,54 @@ pub async fn process_payload(
         Err(_) => {
             record_outcome("retry", metric_class);
             TransportDisposition::Nak
+        }
+    }
+}
+
+/// What the message says: the analysis itself when the notification announces one that its recipient
+/// can read, and the text of the notification otherwise. `Err` asks for a later delivery.
+async fn announce(
+    database: &Database,
+    reader: Option<&AnalysisReader>,
+    notification: &NotificationRaised,
+    attempt: i64,
+) -> Result<MessagePayload, TransportDisposition> {
+    let mut plain = render_notification(notification);
+    let analysis_id = notification
+        .analysis_ref
+        .as_ref()
+        .filter(|_| notification.class == NotificationClass::AnalysisReady)
+        .and_then(|reference| crate::follow_result::analysis_id(&reference.to_wire()));
+    let (Some(reader), Some(analysis_id)) = (reader, analysis_id) else {
+        return Ok(plain);
+    };
+    let recipient = notification.recipient.user_id().0;
+    let subject = match database.telegram_user_of(recipient).await {
+        Ok(Some(subject)) => subject.to_string(),
+        // Nobody to read it as, and the admission records that nobody gets it either.
+        Ok(None) => return Ok(plain),
+        Err(_) => return Err(TransportDisposition::Nak),
+    };
+    let web = reader.web_base_url.as_ref();
+    let read = reader.sessions.analysis(&subject, analysis_id);
+    match tokio::time::timeout(ANALYSIS_READ_TIMEOUT, read)
+        .await
+        .unwrap_or(Err(platform_api::PlatformError::Timeout))
+    {
+        Ok(analysis) => Ok(compose_summary(&analysis, None, web)),
+        Err(platform_api::PlatformError::NotFound) => Ok(plain),
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                attempt,
+                class = "announced_analysis_unavailable",
+                "the analysis of a notification could not be read"
+            );
+            if attempt < MAX_ANALYSIS_ATTEMPTS {
+                return Err(TransportDisposition::Later);
+            }
+            plain.reply_markup = web.map(|web| analysis_button(web, analysis_id));
+            Ok(plain)
         }
     }
 }

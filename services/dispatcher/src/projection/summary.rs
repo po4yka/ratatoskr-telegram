@@ -1,0 +1,108 @@
+//! The message that shows one finished analysis.
+
+use platform_api::Analysis;
+use telegram_persistence::outbound_jobs::MessagePayload;
+use url::Url;
+use uuid::Uuid;
+
+use super::render::escape_html;
+
+/// The budget of the visible text. Telegram allows 4096 after it parsed the entities, so tags and
+/// escapes do not count. UTF-16 units never undercount a character.
+const VISIBLE_CAP: usize = 3900;
+/// The most of a title that is shown; the library shows as much.
+const TITLE_CAP: usize = 256;
+/// The most of a summary that is shown, which is also the most an article summary may have.
+const SUMMARY_CAP: usize = 2000;
+/// Held back for the line that counts the key points that did not fit, and for the source link.
+const TAIL_RESERVE: usize = 32;
+
+/// Compose title, summary, key points and the button to the web client.
+///
+/// A key point is shown whole or counted, never cut. The title and the summary are cut at their caps,
+/// because they are bounded by the producer and nothing useful follows a missing one.
+#[must_use]
+pub fn compose_summary(
+    analysis: &Analysis,
+    source_url: Option<&str>,
+    web_base_url: Option<&Url>,
+) -> MessagePayload {
+    let title = clip(analysis.title.as_deref().unwrap_or("Analysis"), TITLE_CAP);
+    let mut used = units(&title);
+    let mut text = format!("<b>{}</b>", escape_html(&title));
+
+    if let Some(summary) = analysis.summary.as_deref() {
+        let summary = clip(summary, SUMMARY_CAP);
+        used += 2 + units(&summary);
+        text.push_str("\n\n");
+        text.push_str(&escape_html(&summary));
+    } else if analysis.key_points.is_empty() {
+        text.push_str("\n\nThe analysis is ready.");
+    }
+
+    let mut shown = 0;
+    for point in &analysis.key_points {
+        let line = format!("\n\u{2022} {point}");
+        if used + units(&line) + TAIL_RESERVE > VISIBLE_CAP {
+            break;
+        }
+        if shown == 0 {
+            text.push('\n');
+        }
+        used += units(&line);
+        text.push_str(&escape_html(&line));
+        shown += 1;
+    }
+    let left = analysis.key_points.len() - shown;
+    if left > 0 {
+        text.push_str("\n+");
+        text.push_str(&left.to_string());
+        text.push_str(" more");
+    }
+    if let Some(source) = source_url.and_then(|source| Url::parse(source).ok()) {
+        text.push_str("\n\n<a href=\"");
+        text.push_str(&escape_html(source.as_str()));
+        text.push_str("\">Source</a>");
+    }
+
+    MessagePayload {
+        text,
+        parse_mode: Some("HTML".to_owned()),
+        reply_markup: web_base_url.map(|base| analysis_button(base, analysis.analysis_id)),
+        reply_to_message_id: None,
+    }
+}
+
+/// The button to the page of one analysis in the web client.
+#[must_use]
+pub fn analysis_button(web_base_url: &Url, analysis_id: Uuid) -> serde_json::Value {
+    let mut page = web_base_url.clone();
+    if let Ok(mut path) = page.path_segments_mut() {
+        path.pop_if_empty()
+            .extend(["documents", &analysis_id.to_string()]);
+    }
+    super::compose::url_button(page.as_str())
+}
+
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The start of `text` that fits `cap`, with an ellipsis when something is missing.
+fn clip(text: &str, cap: usize) -> String {
+    if units(text) <= cap {
+        return text.to_owned();
+    }
+    let mut left = cap.saturating_sub(1);
+    let mut clipped: String = text
+        .chars()
+        .take_while(|character| {
+            let width = character.len_utf16();
+            let fits = width <= left;
+            left = left.saturating_sub(width);
+            fits
+        })
+        .collect();
+    clipped.push('\u{2026}');
+    clipped
+}
