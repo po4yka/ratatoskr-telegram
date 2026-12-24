@@ -208,6 +208,11 @@ pub struct PlatformConfig {
     #[serde(default = "default_platform_audience")]
     pub audience: String,
 
+    /// `RATATOSKR__PLATFORM__WEB_BASE_URL`. Where the web client lives. Absent means that a message
+    /// links to no page of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_base_url: Option<Url>,
+
     /// `RATATOSKR__PLATFORM__ASSERTION_SIGNING_KEY`. The Ed25519 seed as 64 hex characters.
     /// SECRET. Empty default refused where required; never rendered by check-config.
     #[serde(default, skip_serializing)]
@@ -225,6 +230,7 @@ impl Default for PlatformConfig {
             base_url: default_platform_base_url(),
             timeout_seconds: default_platform_timeout_seconds(),
             audience: default_platform_audience(),
+            web_base_url: None,
             assertion_signing_key: SecretString::default(),
             assertion_signing_key_file: None,
         }

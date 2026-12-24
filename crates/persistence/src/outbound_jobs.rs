@@ -143,6 +143,9 @@ pub struct MessagePayload {
     /// under `reply_markup`, kept value-typed so persistence stays free of client types.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_markup: Option<serde_json::Value>,
+    /// The message in the same chat that a sent message answers. An edit ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to_message_id: Option<i64>,
 }
 
 impl MessagePayload {
@@ -153,6 +156,7 @@ impl MessagePayload {
             text: text.into(),
             parse_mode: None,
             reply_markup: None,
+            reply_to_message_id: None,
         }
     }
 

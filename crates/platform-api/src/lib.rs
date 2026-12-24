@@ -9,6 +9,7 @@
 //! The signing key for assertions is configuration secret: it enters through [`assertion`]
 //! construction and never renders in errors or logs.
 
+mod analysis;
 pub mod assertion;
 pub mod assertion_key;
 mod browser_code;
@@ -16,6 +17,7 @@ pub mod session;
 mod stream;
 mod tls;
 
+pub use analysis::Analysis;
 pub use browser_code::BrowserCode;
 pub use session::{Clock, SessionSource};
 pub use stream::EventStream;
@@ -359,6 +361,7 @@ impl Client {
             message: parsed.message,
             errors: parsed.errors,
             warnings: parsed.warnings,
+            results: parsed.results,
         })
     }
 
@@ -568,6 +571,18 @@ pub struct OperationSnapshotView {
     pub errors: Vec<SafeLine>,
     /// Non-terminal problems.
     pub warnings: Vec<SafeLine>,
+    /// What the operation produced so far.
+    pub results: Vec<OperationResult>,
+}
+
+/// One typed pointer to something an operation produced.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OperationResult {
+    /// What the target is, e.g. `knowledge.analysis`.
+    pub result_kind: String,
+    /// The reference, e.g. `analysis:<uuid>`; empty when Platform names none.
+    #[serde(default)]
+    pub target: String,
 }
 
 /// Wire shapes, private: they exist only to be serialized and deserialized.
@@ -730,4 +745,6 @@ struct SnapshotWire {
     errors: Vec<SafeLine>,
     #[serde(default)]
     warnings: Vec<SafeLine>,
+    #[serde(default)]
+    results: Vec<OperationResult>,
 }

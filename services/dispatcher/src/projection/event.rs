@@ -57,6 +57,26 @@ pub struct OperationEvent {
     /// A user-safe line the transport carried, when any (SSE progress entries carry one;
     /// envelope snapshots do not). UNTRUSTED; escaped by the renderer.
     pub message: Option<String>,
+    /// What a finished capture left behind, when the follower could learn it.
+    pub result: CaptureResult,
+    /// This event only brings the result of an operation whose final message is already shown.
+    pub late_result: bool,
+}
+
+/// What a finished capture left behind, as far as its message shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CaptureResult {
+    /// Nothing beyond the status is known or worth saying.
+    #[default]
+    Unstated,
+    /// The text is saved and its analysis comes later.
+    AnalysisDeferred,
+    /// The text is saved and no analysis comes.
+    TextOnly,
+    /// The analysis exists, but it could not be read yet.
+    AnalysisUnread(Uuid),
+    /// The analysis to show.
+    Analysis(platform_api::Analysis),
 }
 
 /// The closed lifecycle vocabulary of the published contract. An unknown value refuses to parse.
@@ -152,6 +172,8 @@ pub fn from_envelope_json(json: &str) -> Result<OperationEvent, ParseError> {
         errors: wire.payload.operation.errors,
         warnings: wire.payload.operation.warnings,
         message: None,
+        result: CaptureResult::Unstated,
+        late_result: false,
     })
 }
 

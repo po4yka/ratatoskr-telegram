@@ -27,6 +27,9 @@ pub struct NewNotificationDelivery {
     pub quiet_hint_seconds: Option<(u32, u32)>,
     /// Privacy-minimal rendered Bot API payload.
     pub payload: MessagePayload,
+    /// The operation it belongs to. The message answers the message of that operation, when the chat
+    /// has one.
+    pub operation_id: Option<Uuid>,
     /// Opaque correlation reference.
     pub correlation_id: Option<String>,
     /// Producer event instant in Unix seconds, used only for queue aging.
@@ -313,7 +316,21 @@ async fn insert_notification_job(
     due_at: i64,
     now: i64,
 ) -> Result<Uuid, PersistenceError> {
-    let payload = notification.payload.canonical()?;
+    let mut payload = notification.payload.clone();
+    if let Some(operation_id) = notification.operation_id {
+        payload.reply_to_message_id = sqlx::query_scalar::<_, Option<i64>>(
+            "select message_id from telegram.message_bindings
+             where bot_id = $1 and operation_id = $2 and chat_id = $3",
+        )
+        .bind(notification.bot_id)
+        .bind(operation_id)
+        .bind(chat_id)
+        .fetch_optional(&mut **transaction)
+        .await
+        .map_err(PersistenceError::Query)?
+        .flatten();
+    }
+    let payload = payload.canonical()?;
     let content_hash = hex::encode(Sha256::digest(payload.as_bytes()));
     let id = Uuid::now_v7();
     sqlx::query(

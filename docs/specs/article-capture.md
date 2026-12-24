@@ -87,6 +87,36 @@ and [Operation projection](operation-projection.md) the rules for each edit.
 - A stream that is silent for 45 seconds, three keep-alive intervals of Platform, counts as closed.
 - Following stops for good only when the stored binding is terminal.
 
+## Result of a capture
+
+The progress stream names no result. When it ends with `succeeded` or `partially_succeeded`, the
+dispatcher reads the operation, and then the analysis that it names, with the session of the person who
+sent the capture. The one message of the capture is edited; no second message is sent, and an edit gives
+no push.
+
+| What Platform says | What the message shows |
+|---|---|
+| A result `knowledge.analysis` with the target `analysis:<uuid>` | The analysis |
+| `partially_succeeded` with the warning `knowledge.analysis.deferred` | The text is saved and the analysis follows; no button |
+| `partially_succeeded` with a `content.document` and any other warning | The text is saved, without an analysis; no button |
+| Anything else, such as only a `content.document` | The final message below |
+
+- The analysis shows its title, its summary and its key points, all escaped, and a "Source" link to the
+  captured address. The visible text is at most 3900 characters, counted after the entities are parsed.
+  The title is cut at 256 and the summary at 2000 characters. A key point is shown whole, and "+N more"
+  counts those that do not fit. An analysis without a summary and key points shows its title and "The
+  analysis is ready."
+- The access is checked again first: the identity and the private chat that holds the message must still
+  be enabled. Otherwise nothing is read and the final message below stays.
+- The "Open" button leads to `<web address>/documents/<analysis id>`, where the web address is
+  `RATATOSKR__PLATFORM__WEB_BASE_URL`. Without that key an analysis has no button.
+- When Platform does not know the operation or the analysis (404), the final message below stays.
+- When Platform cannot answer, the final message appears after that first attempt, and its button leads to the page of the
+  analysis when both the page and the web address are known. The dispatcher reads again after 5, 15, 30,
+  60 and 120 seconds and edits the message when it gets the result. After that the message stays as it is.
+  The further reads live in memory, so a restart of the dispatcher ends them.
+- A capture that began on the web or in the browser extension has no message here and gets none.
+
 ## Final message
 
 - Success: the status, the safe detail line of the producer, and an "Open" button with

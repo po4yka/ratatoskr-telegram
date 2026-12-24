@@ -1,15 +1,18 @@
 //! The escaping status-led renderer: an [`OperationEvent`] in, deterministic Telegram HTML out.
 //!
 //! Determinism is load-bearing — the rendered bytes feed the job's `content_hash`, which is how
-//! identical re-renders become detectable no-ops downstream. Display branches on STATUS only,
-//! never on stage vocabulary: the stage is producer display text of no contract standing, so it
-//! is appended verbatim-but-escaped and nothing else.
+//! identical re-renders become detectable no-ops downstream. Display branches on status, on
+//! the result of a finished capture and on the one stage that the fleet contract names, `analysis`.
+//! Every other stage is producer display text, so it is appended verbatim-but-escaped.
 
-use crate::projection::event::{OperationEvent, OperationStatus, SafeLine};
+use crate::projection::event::{CaptureResult, OperationEvent, OperationStatus, SafeLine};
 
 /// The hard character cap on a rendered body. Telegram's message limit is 4096; the margin
 /// absorbs the HTML tags the renderer wraps around the body.
 const BODY_CAP_CHARS: usize = 3900;
+
+/// The one stage with its own words: the text is stored, and Knowledge works on it.
+const ANALYSIS_STAGE: &str = "analysis";
 
 /// How many error or warning lines survive into one render before the "+N more" line.
 const MAX_LINES_PER_KIND: usize = 3;
@@ -24,16 +27,32 @@ const MAX_LINES_PER_KIND: usize = 3;
 /// The same event always renders to byte-identical output.
 #[must_use]
 pub fn render(event: &OperationEvent) -> String {
+    match event.result {
+        CaptureResult::AnalysisDeferred => {
+            return "<b>The text is saved</b>\nThe analysis follows.".to_owned();
+        }
+        CaptureResult::TextOnly => {
+            return "<b>The text is saved, without an analysis</b>".to_owned();
+        }
+        CaptureResult::Unstated | CaptureResult::AnalysisUnread(_) | CaptureResult::Analysis(_) => {
+        }
+    }
+    let analysing =
+        event.status == OperationStatus::Running && event.stage.as_deref() == Some(ANALYSIS_STAGE);
     let mut out = String::new();
     out.push_str("<b>");
-    out.push_str(display_line(event.status));
+    out.push_str(if analysing {
+        "Text saved, analysing"
+    } else {
+        display_line(event.status)
+    });
     out.push_str("</b>");
     if let Some(percent) = event.progress_percent {
         out.push_str(" \u{2014} ");
         out.push_str(&percent.to_string());
         out.push('%');
     }
-    if let Some(stage) = &event.stage {
+    if let Some(stage) = event.stage.as_ref().filter(|_| !analysing) {
         out.push('\n');
         out.push_str(&escape_html(stage));
     }
@@ -46,7 +65,7 @@ pub fn render(event: &OperationEvent) -> String {
     truncate_chars(&out, BODY_CAP_CHARS)
 }
 
-/// The status-led display vocabulary. Stage text never reaches this decision.
+/// The status-led display vocabulary.
 const fn display_line(status: OperationStatus) -> &'static str {
     match status {
         OperationStatus::Accepted => "Accepted",
@@ -78,7 +97,7 @@ fn append_lines(out: &mut String, lines: &[SafeLine]) {
 }
 
 /// Escape the five characters Telegram's HTML parse mode treats specially.
-fn escape_html(text: &str) -> String {
+pub(super) fn escape_html(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
         match character {
@@ -122,6 +141,8 @@ mod tests {
             errors: Vec::new(),
             warnings: Vec::new(),
             message: None,
+            result: crate::projection::event::CaptureResult::Unstated,
+            late_result: false,
         }
     }
 
