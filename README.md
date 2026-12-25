@@ -1,6 +1,6 @@
 # Ratatoskr Telegram
 
-`ratatoskr-telegram` is the Telegram interaction bounded context for Ratatoskr. It provides a Bot API interface and will provide Telegram Mini App authentication for submitting articles, adding or tracking GitHub repositories, following long-running operations, and receiving notifications from a local Ratatoskr deployment.
+`ratatoskr-telegram` is the Telegram interaction bounded context for Ratatoskr. It provides a Bot API interface for submitting articles, adding or tracking GitHub repositories, following long-running operations, and receiving notifications from a local Ratatoskr deployment. It does not authenticate a Telegram Mini App: no code validates `initData` yet (plan item 9).
 
 > **Status:** plan items 1–8, 10 and 11 implemented; Mini App authentication in item 9 remains gated.
 > The service admits and deduplicates secure Bot API
