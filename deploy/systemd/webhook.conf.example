@@ -1,5 +1,5 @@
 # /etc/ratatoskr/telegram-webhook.conf -- root:ratatoskr-telegram-webhook 0640
-RATATOSKR__ADMIN__BIND=0.0.0.0:9467
+RATATOSKR__ADMIN__BIND=127.0.0.1:9467
 RATATOSKR__WEBHOOK__BIND=127.0.0.1:8182
 RATATOSKR__DATABASE__URL=postgres://ratatoskr_telegram:CHANGE-ME@127.0.0.1:5432/ratatoskr
 RATATOSKR__ACCESS__OWNER_TELEGRAM_USER_ID=CHANGE-ME

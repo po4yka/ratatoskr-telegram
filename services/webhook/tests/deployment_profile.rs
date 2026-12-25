@@ -49,8 +49,8 @@ fn profile_valid(webhook: &str, dispatcher: &str, webhook_env: &str, dispatcher_
         && dispatcher.contains("After=ratatoskr-telegram-webhook.service")
         && dispatcher.contains("Requires=ratatoskr-telegram-webhook.service")
         && webhook_env.contains("RATATOSKR__WEBHOOK__BIND=127.0.0.1:8182")
-        && webhook_env.contains("RATATOSKR__ADMIN__BIND=0.0.0.0:9467")
-        && dispatcher_env.contains("RATATOSKR__ADMIN__BIND=0.0.0.0:9468")
+        && webhook_env.contains("RATATOSKR__ADMIN__BIND=127.0.0.1:9467")
+        && dispatcher_env.contains("RATATOSKR__ADMIN__BIND=127.0.0.1:9468")
         && !dispatcher_env.contains("RATATOSKR__WEBHOOK__BIND")
 }
 
@@ -75,8 +75,8 @@ fn systemd_profile_matches_runtime_and_workspace_contract() {
     assert!(dispatcher.contains("ReadWritePaths=/mnt/nvme/ratatoskr/logs"));
     assert!(!dispatcher.contains("RATATOSKR__WEBHOOK__BIND"));
     assert!(webhook_env.contains("RATATOSKR__WEBHOOK__BIND=127.0.0.1:8182"));
-    assert!(webhook_env.contains("RATATOSKR__ADMIN__BIND=0.0.0.0:9467"));
-    assert!(dispatcher_env.contains("RATATOSKR__ADMIN__BIND=0.0.0.0:9468"));
+    assert!(webhook_env.contains("RATATOSKR__ADMIN__BIND=127.0.0.1:9467"));
+    assert!(dispatcher_env.contains("RATATOSKR__ADMIN__BIND=127.0.0.1:9468"));
     assert!(!dispatcher_env.contains("RATATOSKR__WEBHOOK__BIND"));
     for secret_file in [
         "TOKEN_FILE",
@@ -120,8 +120,8 @@ fn systemd_units_preserve_required_https_egress() {
         );
     }
     assert!(webhook_env.contains("RATATOSKR__WEBHOOK__BIND=127.0.0.1:8182"));
-    assert!(webhook_env.contains("RATATOSKR__ADMIN__BIND=0.0.0.0:9467"));
-    assert!(dispatcher_env.contains("RATATOSKR__ADMIN__BIND=0.0.0.0:9468"));
+    assert!(webhook_env.contains("RATATOSKR__ADMIN__BIND=127.0.0.1:9467"));
+    assert!(dispatcher_env.contains("RATATOSKR__ADMIN__BIND=127.0.0.1:9468"));
     assert!(!dispatcher_env.contains("RATATOSKR__WEBHOOK__BIND"));
 }
 
@@ -157,10 +157,22 @@ fn deployment_profile_refuses_role_or_schema_drift() {
             dispatcher_env.clone(),
         ),
         (
+            webhook.clone(),
+            dispatcher.clone(),
+            webhook_env.clone(),
+            dispatcher_env.replace("127.0.0.1:9468", "127.0.0.1:8182"),
+        ),
+        (
+            webhook.clone(),
+            dispatcher.clone(),
+            webhook_env.replace("127.0.0.1:9467", "0.0.0.0:9467"),
+            dispatcher_env.clone(),
+        ),
+        (
             webhook,
             dispatcher,
             webhook_env,
-            dispatcher_env.replace("0.0.0.0:9468", "0.0.0.0:8182"),
+            dispatcher_env.replace("127.0.0.1:9468", "0.0.0.0:9468"),
         ),
     ];
     for (webhook, dispatcher, webhook_env, dispatcher_env) in mutations {

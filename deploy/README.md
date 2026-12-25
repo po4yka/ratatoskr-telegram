@@ -2,11 +2,11 @@
 
 This profile follows `ratatoskr-workspace/docs/DEPLOYMENT_TARGET.md` and the workspace port
 contract: the webhook listens on loopback `8182` behind the
-trusted cloudflared path, while operator listeners use `9467` (webhook) and `9468` (dispatcher).
-Never publish either operator port through ingress. The units permit the outbound HTTPS required
+trusted cloudflared path, while operator listeners use loopback `9467` (webhook) and `9468`
+(dispatcher). Never publish either operator port through ingress. The units permit the outbound HTTPS required
 by the configured Bot API and Platform endpoints: systemd's `IPAddressDeny`/`IPAddressAllow`
 directives are bidirectional, so a private-only allowlist would also block those runtime
-dependencies. Listener bind addresses, the trusted cloudflared route, and the target-host firewall
+dependencies. The loopback bind addresses of the listeners and the trusted cloudflared route
 remain authoritative for ingress. A deployment that needs narrower directional egress must enforce
 it in a host network policy without pinning provider-controlled DNS answers in these shared units.
 
@@ -92,8 +92,9 @@ $ curl --fail --silent http://127.0.0.1:9467/health/ready
 $ curl --fail --silent http://127.0.0.1:9468/health/ready
 ```
 
-Only `127.0.0.1:8182` enters the trusted cloudflared route. Host firewall rules must deny public
-access to `9467` and `9468`; monitoring reaches them only on the explicitly trusted host network.
+Only `127.0.0.1:8182` enters the trusted cloudflared route. `9467` and `9468` answer on loopback only,
+so monitoring reads them from the host itself. Keep `RATATOSKR__ADMIN__BIND` on `127.0.0.1`: the units do
+not restrict the addresses, and another value opens the port to the network of the host.
 
 Validate without starting or changing the host:
 
