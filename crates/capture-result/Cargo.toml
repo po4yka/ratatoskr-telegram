@@ -1,0 +1,23 @@
+[package]
+name         = "ratatoskr-telegram-capture-result"
+description  = "What a finished capture left behind, and the message that shows its analysis."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+name = "capture_result"
+path = "src/lib.rs"
+
+[dependencies]
+ratatoskr-telegram-persistence.workspace  = true
+ratatoskr-telegram-platform-api.workspace = true
+serde_json.workspace = true
+tracing.workspace    = true
+url.workspace        = true
+uuid.workspace       = true
+
+[lints]
+workspace = true

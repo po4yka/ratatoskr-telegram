@@ -32,6 +32,7 @@ use telegram_persistence::interaction_tokens::{
 };
 use telegram_persistence::outbound_jobs::{MessagePayload, NewOutboundJob, OutboundJobKind};
 use telegram_persistence::test_support::TestDatabase;
+use telegram_persistence::updates::{AdmittedUpdate, UpdateState};
 use url::Url;
 
 /// A fixed synthetic instant: whole seconds since the Unix epoch, never read from a wall clock.
@@ -392,8 +393,20 @@ async fn drive_lifecycle(
 /// The queued acknowledgement of one accepted capture, as the webhook stores it.
 async fn accept_capture(db: &TestDatabase, operation: Uuid) {
     let payload = MessagePayload::text("Capturing");
+    let update = AdmittedUpdate {
+        bot_id: BOT_ID,
+        update_id: 1,
+        kind: "message".to_owned(),
+        payload: "{}".to_owned(),
+    };
+    db.database.record_update(&update).await.expect("update");
+    db.database
+        .settle_update(BOT_ID, 1, UpdateState::Processing)
+        .await
+        .expect("claim");
     db.database
         .record_accepted_capture_projection(
+            1,
             &NewOperationIntent {
                 scope: TokenScope {
                     bot_id: BOT_ID,
@@ -419,6 +432,7 @@ async fn accept_capture(db: &TestDatabase, operation: Uuid) {
                 correlation_id: None,
                 next_attempt_at: None,
             },
+            None,
             T0,
         )
         .await

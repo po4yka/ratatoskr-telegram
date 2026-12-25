@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use async_nats::jetstream;
+use capture_result::{analysis_button, compose_summary};
 use futures_util::StreamExt as _;
 use metrics::{counter, gauge};
 use ratatoskr_event_envelope::EventEnvelope;
@@ -19,8 +20,6 @@ use telegram_persistence::{Database, PersistenceError};
 use telegram_telemetry::metrics::{
     TELEGRAM_NOTIFICATION_BACKLOG, TELEGRAM_NOTIFICATION_EVENTS_TOTAL, TELEGRAM_NOTIFICATION_LAG,
 };
-
-use crate::projection::summary::{analysis_button, compose_summary};
 
 /// The reply namespace of this identity. Platform's ACL lets the Telegram stanza subscribe to
 /// `_INBOX_telegram.>` and nothing else (XR-021 CONTRACTS.md section R3-01), so every connection
@@ -555,7 +554,7 @@ async fn announce(
         .analysis_ref
         .as_ref()
         .filter(|_| notification.class == NotificationClass::AnalysisReady)
-        .and_then(|reference| crate::follow_result::analysis_id(&reference.to_wire()));
+        .and_then(|reference| capture_result::analysis_id(&reference.to_wire()));
     let (Some(reader), Some(analysis_id)) = (reader, analysis_id) else {
         return Ok(plain);
     };

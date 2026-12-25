@@ -1,38 +1,22 @@
 //! Capture submission outcome mapping at the durable worker boundary.
 
-use telegram_persistence::{Database, UpdateState};
+use telegram_persistence::Database;
 
 use super::attachment::{ReplyKind, reply_and_fail};
 use super::{CaptureContext, ProcessingOutcome};
-use crate::intake::capture;
+use crate::intake::capture::{self, CaptureRequest};
 
-/// Submit one capture intent and map the outcome to the update's terminal state.
+/// Submit one capture and map a failure to the update's terminal state.
 pub(crate) async fn run_capture(
     database: &Database,
-    bot_id: i64,
-    chat_id: i64,
-    telegram_user_id: i64,
-    source: platform_api::CaptureSource,
     context: &CaptureContext,
-    metadata: Option<telegram_persistence::interaction_tokens::IntentMetadata>,
+    request: CaptureRequest,
 ) -> ProcessingOutcome {
-    match capture::submit(
-        &context.sessions,
-        database,
-        bot_id,
-        chat_id,
-        telegram_user_id,
-        source,
-        metadata,
-    )
-    .await
-    {
-        Ok(accepted) => {
-            tracing::info!(
-                operation = %accepted.operation_id,
-                "a capture was submitted and acknowledged",
-            );
-            UpdateState::Processed.into()
+    let (bot_id, chat_id) = (request.bot_id, request.chat_id);
+    match capture::submit(context, database, &request).await {
+        Ok(operation) => {
+            tracing::info!(%operation, "a capture was submitted and answered");
+            ProcessingOutcome::Settled
         }
         Err(capture::SubmitClass::AcceptedProjectionPending) => {
             metrics::counter!(

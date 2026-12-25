@@ -5,7 +5,7 @@
 use super::*;
 
 /// The operation id the ledger mints for its `index`th distinct key. Index 0 is `OPERATION_ID`.
-fn ledger_operation_id(index: usize) -> String {
+pub(super) fn ledger_operation_id(index: usize) -> String {
     format!("018f0000-0000-7000-8000-{:012x}", 0xcafe + index)
 }
 
@@ -128,6 +128,7 @@ async fn a_url_sent_bare_and_then_forwarded_yields_two_accepted_operations() {
 }
 
 /// A double send is one body, hence one key, hence one replayed operation and one acknowledgment.
+/// `capture_resend` covers what the second send is answered with.
 #[tokio::test]
 async fn the_same_message_sent_twice_converges_on_one_operation() {
     let (base_url, state) = platform_harness(CaptureAnswer::Ledger).await;
@@ -160,10 +161,10 @@ async fn the_same_message_sent_twice_converges_on_one_operation() {
         outbound_bodies(&fixture)
             .await
             .iter()
-            .filter(|body| !is_acknowledgment(body))
+            .filter(|body| is_acknowledgment(body))
             .count(),
-        0,
-        "a replay is never answered with a failure reply"
+        2,
+        "one acknowledgment for the link and one for the file"
     );
     let operation: uuid::Uuid = ledger_operation_id(0).parse().expect("a uuid");
     assert_eq!(binding_count(&fixture, operation).await, 1);

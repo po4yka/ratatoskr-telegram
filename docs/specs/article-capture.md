@@ -32,9 +32,9 @@ and [Operation projection](operation-projection.md) the rules for each edit.
   difference makes another key.
 - For an attachment the body holds the SHA-256 digest of the bytes. The same file converges on one
   operation, and a different file does not.
-- Planned: a deliberate retry after a failed operation salts the key with the failed operation id, so
-  that it creates a new operation. The key function accepts the salt, but nothing passes one yet. A
-  resend of the same link after a failure replays the failed operation.
+- A new attempt after a failed or cancelled operation adds the id of that operation to the key, so that
+  Platform starts a new operation. Every repeat of the same attempt derives the same key. See
+  [Resend](#resend).
 
 ## Platform session
 
@@ -63,15 +63,41 @@ and [Operation projection](operation-projection.md) the rules for each edit.
 ## Acknowledgement
 
 - After Platform accepts, one transaction stores the message binding, the owner-bound intent and one
-  acknowledgement job.
+  acknowledgement job, and settles the update as `processed`. So an update that is processed again has had
+  no effect in the chat yet.
 - If that transaction fails, nothing of it remains and the update stays recoverable. A retry after a
   restart uses the same key and converges on the accepted operation.
-- A submission that resolves to an operation that already has a binding in the chat adds no second
-  acknowledgement.
+- An operation has one acknowledgement in a chat. A submission that resolves to an operation that already
+  has a binding there is a [resend](#resend).
 - A progress frame that arrives while the acknowledgement is still queued counts for the binding, and
   renders once the message exists. So an operation that ends before its acknowledgement was sent still
   shows the acknowledgement first and then gets one edit with the final text, also when Telegram delays the
   acknowledgement with a `429`.
+
+## Resend
+
+- A resend is a new update whose submission resolves to an operation that this chat already knows. It
+  holds for a link and for a file, for as long as Platform keeps the key.
+- The newest attempt at the input decides. `message_bindings.retry_of` names the ended operation that an
+  attempt replaced, and the end of that chain in this chat is the newest attempt. The worker reads its
+  state from Platform with the session of the sender.
+- Every resend gets one new message:
+
+| What Platform says | What the user gets |
+|---|---|
+| The operation has not ended | "Already being worked on", and that the earlier message shows the progress |
+| It ended with an analysis | The analysis, with the text and the button of the [result](#result-of-a-capture) |
+| It ended with an analysis that Platform cannot return now | "Already saved", that the analysis cannot be shown right now, and its button |
+| It ended with a result, without an analysis that the user can read | "Already saved" |
+| It failed or was cancelled | A new operation with its own acknowledgement, followed as usual |
+| The state cannot be read | "Already sent to Ratatoskr", and the advice to send it again in a few minutes |
+
+- An answer names no operation, so the earlier message stays the one that the progress edits.
+- The answer and the settlement of the update are one transaction. A redelivery, or a retry after a
+  restart, sends nothing twice. An attempt that Platform accepted before a restart is reached again,
+  because its key depends only on the input and the ended operation.
+- An edited message whose link or file is already known gets no answer and starts no new attempt.
+  Telegram also reports an edit when nobody edited the message.
 
 ## Following the operation
 
@@ -146,6 +172,7 @@ no push.
 
 Tests: `services/webhook/tests/capture.rs`, `services/webhook/tests/capture_submission/mod.rs`,
 `services/webhook/tests/capture_failures/mod.rs`, `services/webhook/tests/capture_recovery/mod.rs`,
+`services/webhook/tests/capture_resend/mod.rs`,
 `services/webhook/tests/capture_identity/mod.rs`, `services/webhook/tests/deep_links.rs`,
 `services/dispatcher/tests/follow/main.rs`, `services/dispatcher/tests/end_to_end.rs`,
 `crates/persistence/tests/capture_projection.rs`, `crates/platform-api/tests/session.rs`,

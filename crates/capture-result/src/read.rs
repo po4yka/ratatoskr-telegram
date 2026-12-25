@@ -1,14 +1,13 @@
 //! What a finished operation left behind, read with the session of the person who asked for it.
 //!
-//! The progress stream names no result, so the terminal frame is followed by a read of the operation
-//! and, when it names an analysis, by a read of that analysis.
+//! The progress stream names no result. The operation does, and when it names an analysis, that analysis
+//! is read too.
 
 use platform_api::session::SessionSource;
 use platform_api::{OperationSnapshotView, PlatformError};
-use telegram_persistence::Database;
 use uuid::Uuid;
 
-use crate::projection::event::{CaptureResult, OperationStatus};
+use crate::CaptureResult;
 
 /// The result kind of an analysis, whose target is `analysis:<uuid>`.
 const ANALYSIS_RESULT: &str = "knowledge.analysis";
@@ -20,44 +19,24 @@ const POST_RESULT: &str = "social.post";
 const DEFERRED_WARNING: &str = "knowledge.analysis.deferred";
 
 /// The result of one attempt.
-pub(crate) enum Resolved {
+#[derive(Debug)]
+pub enum Resolved {
     /// Another read would say the same.
     Settled(CaptureResult),
     /// Platform could not answer; what is known so far, and another read may say more.
     Unavailable(CaptureResult),
 }
 
-/// Learn what `operation_id` left behind for `owner`.
-pub(crate) async fn resolve(
-    database: &Database,
+/// Learn what the finished `operation` left behind for `owner`. The caller has checked the access of that
+/// person, and that the operation succeeded, at least in part.
+pub async fn read_result(
     sessions: &SessionSource,
     owner: &str,
-    operation_id: Uuid,
-    status: OperationStatus,
+    operation: &OperationSnapshotView,
+    partially: bool,
 ) -> Resolved {
-    if !matches!(
-        status,
-        OperationStatus::Succeeded | OperationStatus::PartiallySucceeded
-    ) {
-        return Resolved::Settled(CaptureResult::Unstated);
-    }
-    // The access may have ended since the capture, and what follows is private content.
-    let allowed = match owner.parse() {
-        Ok(person) => database.may_see_result(person, operation_id).await,
-        Err(_) => Ok(false),
-    };
-    match allowed {
-        Ok(true) => {}
-        Ok(false) => return Resolved::Settled(CaptureResult::Unstated),
-        Err(error) => return unavailable(&error, CaptureResult::Unstated),
-    }
-    let operation = match sessions.operation(owner, operation_id).await {
-        Ok(operation) => operation,
-        Err(PlatformError::NotFound) => return Resolved::Settled(CaptureResult::Unstated),
-        Err(error) => return unavailable(&error, CaptureResult::Unstated),
-    };
-    let Some(analysis_id) = analysis_of(&operation) else {
-        return Resolved::Settled(without_analysis(&operation, status));
+    let Some(analysis_id) = analysis_of(operation) else {
+        return Resolved::Settled(without_analysis(operation, partially));
     };
     match sessions.analysis(owner, analysis_id).await {
         Ok(analysis) => Resolved::Settled(CaptureResult::Analysis(analysis)),
@@ -66,7 +45,8 @@ pub(crate) async fn resolve(
     }
 }
 
-fn unavailable(error: &dyn std::fmt::Display, known: CaptureResult) -> Resolved {
+/// Record that the result could not be read, and keep what is `known`.
+pub fn unavailable(error: &dyn std::fmt::Display, known: CaptureResult) -> Resolved {
     tracing::warn!(
         %error,
         class = "capture_result_unavailable",
@@ -84,21 +64,22 @@ fn analysis_of(operation: &OperationSnapshotView) -> Option<Uuid> {
 }
 
 /// The identity in a reference `analysis:<uuid>`.
-pub(crate) fn analysis_id(reference: &str) -> Option<Uuid> {
+#[must_use]
+pub fn analysis_id(reference: &str) -> Option<Uuid> {
     reference.strip_prefix("analysis:")?.parse().ok()
 }
 
 /// A plain success with a document comes from services that do not report the analysis yet, so only
 /// a partial success says something about the analysis of a document. A post is different: its service
 /// ends the operation itself only when nothing was sent to the analysis.
-fn without_analysis(operation: &OperationSnapshotView, status: OperationStatus) -> CaptureResult {
+fn without_analysis(operation: &OperationSnapshotView, partially: bool) -> CaptureResult {
     let has = |kind: &str| {
         operation
             .results
             .iter()
             .any(|result| result.result_kind == kind)
     };
-    if status != OperationStatus::PartiallySucceeded {
+    if !partially {
         return if has(POST_RESULT) {
             CaptureResult::PostOnly
         } else {

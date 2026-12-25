@@ -15,7 +15,8 @@
   either a source URL or typed blob facts and minimized forwarded-message provenance server-side.
   A `library_read` command row stores only the canonical user and analysis references needed for
   the action; it carries no title, snippet, document reference, or query and expires after 15 minutes.
-- `message_bindings`: operation and chat -> message, last rendered revision, last event time, terminal flag.
+- `message_bindings`: operation and chat -> message, last rendered revision, last event time, terminal flag,
+  and the ended operation that this one replaced.
 - `outbound_jobs`: the durable send and edit queue with its lease, attempts and outcome.
 - `notification_preferences`, `notification_class_preferences`, `notification_decisions` and
   `notification_transport_failures`: policy, each admission decision, and refused deliveries.

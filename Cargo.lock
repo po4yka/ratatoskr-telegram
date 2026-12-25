@@ -2319,6 +2319,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ratatoskr-telegram-capture-result"
+version = "0.1.0"
+dependencies = [
+ "ratatoskr-telegram-persistence",
+ "ratatoskr-telegram-platform-api",
+ "serde_json",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "ratatoskr-telegram-core"
 version = "0.1.0"
 dependencies = [
@@ -2345,6 +2357,7 @@ dependencies = [
  "ratatoskr-event-envelope",
  "ratatoskr-notification-contracts",
  "ratatoskr-telegram-bot-api",
+ "ratatoskr-telegram-capture-result",
  "ratatoskr-telegram-core",
  "ratatoskr-telegram-http",
  "ratatoskr-telegram-persistence",
@@ -2465,6 +2478,7 @@ dependencies = [
  "ratatoskr-notification-contracts",
  "ratatoskr-telegram-blob-store",
  "ratatoskr-telegram-bot-api",
+ "ratatoskr-telegram-capture-result",
  "ratatoskr-telegram-core",
  "ratatoskr-telegram-http",
  "ratatoskr-telegram-persistence",

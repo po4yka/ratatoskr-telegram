@@ -12,6 +12,7 @@ mod capture_attachments;
 mod capture_failures;
 mod capture_identity;
 mod capture_recovery;
+mod capture_resend;
 mod capture_submission;
 
 use std::sync::Arc;
@@ -95,6 +96,8 @@ struct PlatformState {
     ledger: std::sync::Mutex<Vec<(String, Vec<u8>)>>,
     /// The bearer credential of every capture request, in arrival order.
     bearers: std::sync::Mutex<Vec<String>>,
+    /// What each operation has become; an unknown one runs, and `null` cannot be read.
+    operations: std::sync::Mutex<std::collections::HashMap<String, Value>>,
 }
 
 async fn platform_harness(answer: CaptureAnswer) -> (String, Arc<PlatformState>) {
@@ -182,6 +185,7 @@ fn platform_router(answer: CaptureAnswer, state: Arc<PlatformState>) -> axum::Ro
                 )
             }),
         )
+        .merge(capture_resend::reads())
         .with_state(state)
 }
 
@@ -304,6 +308,7 @@ impl Fixture {
             timeout_seconds: 5,
             audience: AUDIENCE.to_owned(),
             assertion_signing_key: SecretString::new(hex_seed().into()),
+            web_base_url: Some(platform_api_url("https://web.test")),
             ..telegram_core::PlatformConfig::default()
         };
         let bot_api = bot_api::Client::new(
@@ -564,9 +569,9 @@ async fn authorized_url_message_submits_capture_and_enqueues_ack() {
     assert_eq!(intents, 1, "one deep-link intent backs the future button");
 }
 
-/// Resending the same link reuses the operation and does not enqueue a second acknowledgment.
+/// Resending the same link reuses the operation and its tracked message.
 #[tokio::test]
-async fn resending_the_same_url_reuses_the_operation_without_a_second_ack() {
+async fn resending_the_same_url_reuses_the_operation_and_its_binding() {
     let (base_url, state) = platform_harness(CaptureAnswer::Accept).await;
     let fixture = Fixture::create(&base_url, CaptureAnswer::Accept, Arc::clone(&state)).await;
     fixture
@@ -585,9 +590,14 @@ async fn resending_the_same_url_reuses_the_operation_without_a_second_ack() {
     );
     let operation: uuid::Uuid = OPERATION_ID.parse().expect("synthetic uuid");
     assert_eq!(binding_count(&fixture, operation).await, 1);
+    let acknowledgements: i64 =
+        sqlx::query_scalar("select count(*) from telegram.outbound_jobs where operation_id = $1")
+            .bind(operation)
+            .fetch_one(fixture.database.pool())
+            .await
+            .expect("acknowledgement count");
     assert_eq!(
-        outbound_job_count(&fixture).await,
-        1,
+        acknowledgements, 1,
         "one tracked message, not one per resend"
     );
 

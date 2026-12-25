@@ -93,6 +93,7 @@ async fn enqueue_reply(
 pub(super) async fn handle_attachment(
     database: &Database,
     bot_id: i64,
+    update_id: i64,
     parts: &MessageParts<'_>,
     context: &CaptureContext,
 ) -> ProcessingOutcome {
@@ -185,16 +186,8 @@ pub(super) async fn handle_attachment(
         media_type: blob.media_type.as_str().to_owned(),
         length_bytes: blob.length_bytes,
     };
-    capture_run::run_capture(
-        database,
-        bot_id,
-        parts.chat_id,
-        parts.sender_id,
-        source,
-        context,
-        Some(metadata),
-    )
-    .await
+    let request = parts.capture(bot_id, update_id, source, Some(metadata));
+    capture_run::run_capture(database, context, request).await
 }
 
 /// Accept a PDF document within the byte budget; refuse every other attachment with a static reply.

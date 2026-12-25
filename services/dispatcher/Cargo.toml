@@ -16,6 +16,7 @@ name = "ratatoskr-telegram-dispatcher"
 path = "src/main.rs"
 
 [dependencies]
+ratatoskr-telegram-capture-result.workspace = true
 ratatoskr-telegram-core.workspace = true
 ratatoskr-telegram-http.workspace = true
 ratatoskr-telegram-bot-api.workspace = true

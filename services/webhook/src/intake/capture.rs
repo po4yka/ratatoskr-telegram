@@ -3,14 +3,23 @@
 //!
 //! Everything here runs inside the webhook worker after the access gate — never in the admission
 //! path. Platform failures are classified once (transient classes retry within a small bound,
-//! everything else settles immediately) and an unaccepted capture sends nothing.
+//! everything else settles immediately) and an unaccepted capture sends no acknowledgement.
+
+use telegram_persistence::Database;
+use telegram_persistence::capture_projection::CaptureProjection;
+use telegram_persistence::outbound_jobs::{MessagePayload, NewOutboundJob, OutboundJobKind};
 
 use crate::intake::intent;
+use crate::intake::resend::{self, Resend};
+use crate::intake::worker::CaptureContext;
 
 /// How many attempts one capture gets against transient Platform classes.
 const SUBMIT_ATTEMPTS: usize = 2;
 /// How long a deep-link intent stays resolvable: thirty days, then it expires silently.
 pub(crate) const INTENT_TTL_SECS: i64 = 30 * 24 * 3_600;
+/// How many operations one update may go through. The second round starts the new attempt, and a third
+/// is needed only when another update starts it at the same moment.
+const RESEND_ROUNDS: usize = 3;
 /// The parse mode label every composed body carries.
 const HTML: &str = "HTML";
 
@@ -37,81 +46,154 @@ impl SubmitClass {
     }
 }
 
-/// What one accepted capture produced.
-pub(crate) struct AcceptedCapture {
-    /// The Platform operation to follow.
-    pub operation_id: uuid::Uuid,
+/// One input to capture, and where it came from.
+pub(crate) struct CaptureRequest {
+    pub bot_id: i64,
+    pub update_id: i64,
+    pub chat_id: i64,
+    pub telegram_user_id: i64,
+    /// The update reports an edit. Telegram also sends one when nobody edited the message, so an edit
+    /// of a known input is no request to answer or to try again.
+    pub edited: bool,
+    pub source: platform_api::CaptureSource,
+    pub metadata: Option<telegram_persistence::interaction_tokens::IntentMetadata>,
 }
 
-/// Submit one capture intent on behalf of `telegram_user_id`, and on acceptance write the
-/// binding, the intent record, and the acknowledgment job.
+/// Submit one capture and settle its update together with everything that the chat gets for it.
+/// Returns the operation that stands for the input.
 ///
-/// The binding is written BEFORE any progress can arrive so early frames are applied rather than
-/// dropped unbound; the acknowledgment send stamps its message id only after the Bot API
-/// acknowledges (the sender owns that write).
+/// A new operation gets its binding, its intent and its acknowledgement. The binding is written before
+/// any progress can arrive, so early frames are applied rather than dropped unbound. An operation that
+/// this chat already knows gets an answer instead, or a new attempt when it failed or was cancelled.
 pub(crate) async fn submit(
-    sessions: &platform_api::session::SessionSource,
-    database: &telegram_persistence::Database,
-    bot_id: i64,
-    chat_id: i64,
-    telegram_user_id: i64,
-    source: platform_api::CaptureSource,
-    metadata: Option<telegram_persistence::interaction_tokens::IntentMetadata>,
-) -> Result<AcceptedCapture, SubmitClass> {
-    let subject = telegram_user_id.to_string();
+    context: &CaptureContext,
+    database: &Database,
+    request: &CaptureRequest,
+) -> Result<uuid::Uuid, SubmitClass> {
+    let sessions = &context.sessions;
+    let subject = request.telegram_user_id.to_string();
+    let origin =
+        origin_of(request.metadata.as_ref()).map_err(|_| SubmitClass::TransientExhausted)?;
+    let source_url = source_url(&request.source);
+    let mut retry_of = None;
+    for _ in 0..RESEND_ROUNDS {
+        let submission = intent::capture_submission(
+            request.telegram_user_id,
+            request.source.clone(),
+            origin.clone(),
+            retry_of,
+        );
+        let operation_id = submit_with_session(sessions, &subject, &submission)
+            .await?
+            .operation_id;
+        match project(database, request, operation_id, retry_of).await? {
+            CaptureProjection::Recorded | CaptureProjection::UpdateSettled => {
+                return Ok(operation_id);
+            }
+            CaptureProjection::AlreadyBound => {}
+        }
+        if request.edited {
+            settle(database, request, None).await?;
+            return Ok(operation_id);
+        }
+        let latest = database
+            .latest_capture_attempt(operation_id, request.chat_id)
+            .await
+            .map_err(|_| SubmitClass::AcceptedProjectionPending)?;
+        let web = context.web_base_url.as_ref();
+        match resend::decide(sessions, &subject, latest, source_url.as_deref(), web).await {
+            Resend::Answer(answer) => {
+                settle(database, request, Some(answer)).await?;
+                return Ok(latest);
+            }
+            Resend::StartAgain => retry_of = Some(latest),
+        }
+    }
+    Err(SubmitClass::AcceptedProjectionPending)
+}
 
-    // Resending a link whose operation is already tracked must not duplicate the message:
-    // Platform replays the original operation, and an existing live binding means the chat
-    // already holds the acknowledgment for it.
-    let origin = origin_of(metadata.as_ref()).map_err(|_| SubmitClass::TransientExhausted)?;
-    let submission = intent::capture_submission(telegram_user_id, source.clone(), origin);
-    let accepted = submit_with_session(sessions, &subject, &submission).await?;
-    let operation_id = accepted.operation_id;
-
+/// Record a new operation in this chat, unless the chat already knows it.
+async fn project(
+    database: &Database,
+    request: &CaptureRequest,
+    operation_id: uuid::Uuid,
+    retry_of: Option<uuid::Uuid>,
+) -> Result<CaptureProjection, SubmitClass> {
     let now = now_secs();
     let intent = telegram_persistence::interaction_tokens::NewOperationIntent {
         scope: telegram_persistence::interaction_tokens::TokenScope {
-            bot_id,
-            telegram_user_id,
-            chat_id,
+            bot_id: request.bot_id,
+            telegram_user_id: request.telegram_user_id,
+            chat_id: request.chat_id,
             message_id: None,
         },
         operation_id,
         payload: telegram_persistence::interaction_tokens::OperationIntentPayload {
-            source_url: source_url(&source),
-            metadata,
+            source_url: source_url(&request.source),
+            metadata: request.metadata.clone(),
         },
         expires_at: now + INTENT_TTL_SECS,
     };
-    let payload = telegram_persistence::outbound_jobs::MessagePayload {
-        text: ack_body(&source),
+    let payload = MessagePayload {
         parse_mode: Some(HTML.to_owned()),
-        reply_markup: None,
-        reply_to_message_id: None,
+        ..MessagePayload::text(ack_body(&request.source))
     };
-    let content_hash = payload
-        .canonical()
-        .map_err(|_| SubmitClass::AcceptedProjectionPending)?;
+    let acknowledgement = NewOutboundJob {
+        operation_id: Some(operation_id),
+        correlation_id: Some(format!("operation:{operation_id}")),
+        ..message(request, payload)?
+    };
     database
         .record_accepted_capture_projection(
+            request.update_id,
             &intent,
-            &telegram_persistence::outbound_jobs::NewOutboundJob {
-                bot_id,
-                chat_id,
-                kind: telegram_persistence::outbound_jobs::OutboundJobKind::SendMessage,
-                payload,
-                content_hash,
-                operation_id: Some(operation_id),
-                revision: None,
-                correlation_id: Some(format!("operation:{operation_id}")),
-                next_attempt_at: None,
-            },
+            &acknowledgement,
+            retry_of,
             now,
         )
         .await
-        .map_err(|_| SubmitClass::AcceptedProjectionPending)?;
+        .map_err(|_| SubmitClass::AcceptedProjectionPending)
+}
 
-    Ok(AcceptedCapture { operation_id })
+/// Settle the update with an answer that stands alone: it names no operation, because the message of
+/// the operation is the one that its progress edits.
+async fn settle(
+    database: &Database,
+    request: &CaptureRequest,
+    answer: Option<MessagePayload>,
+) -> Result<(), SubmitClass> {
+    let answer = answer
+        .map(|payload| message(request, payload))
+        .transpose()?;
+    database
+        .settle_update_with_answer(
+            request.bot_id,
+            request.update_id,
+            answer.as_ref(),
+            now_secs(),
+        )
+        .await
+        .map_err(|_| SubmitClass::AcceptedProjectionPending)
+}
+
+fn message(
+    request: &CaptureRequest,
+    payload: MessagePayload,
+) -> Result<NewOutboundJob, SubmitClass> {
+    let content_hash = payload
+        .canonical()
+        .map_err(|_| SubmitClass::AcceptedProjectionPending)?;
+    Ok(NewOutboundJob {
+        bot_id: request.bot_id,
+        chat_id: request.chat_id,
+        kind: OutboundJobKind::SendMessage,
+        payload,
+        content_hash,
+        operation_id: None,
+        revision: None,
+        correlation_id: None,
+        next_attempt_at: None,
+    })
 }
 
 /// The `origin` member of a submission: the forward provenance and nothing else.

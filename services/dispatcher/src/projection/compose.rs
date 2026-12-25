@@ -6,6 +6,7 @@
 //! resend guidance instead of any retry control: callback tokens belong to a later plan item,
 //! and a button this build cannot honour would be a lie with markup.
 
+use capture_result::{escape_html, url_button};
 use telegram_persistence::outbound_jobs::MessagePayload;
 use url::Url;
 
@@ -27,10 +28,10 @@ pub fn compose_terminal(
     let page = match &event.result {
         CaptureResult::Analysis(analysis) => {
             let source = intent.and_then(|record| record.payload.source_url.as_deref());
-            return super::summary::compose_summary(analysis, source, web_base_url);
+            return capture_result::compose_summary(analysis, source, web_base_url);
         }
         CaptureResult::AnalysisUnread(analysis_id) => {
-            web_base_url.map(|base| super::summary::analysis_button(base, *analysis_id))
+            web_base_url.map(|base| capture_result::analysis_button(base, *analysis_id))
         }
         _ => None,
     };
@@ -113,22 +114,6 @@ pub fn compose_terminal(
         reply_markup: page,
         reply_to_message_id: None,
     }
-}
-
-/// The inline-keyboard JSON carrying exactly one URL button.
-#[must_use]
-pub(super) fn url_button(target: &str) -> serde_json::Value {
-    serde_json::json!({
-        "inline_keyboard": [[{"text": "Open", "url": target}]]
-    })
-}
-
-/// Escape the five characters Telegram's HTML parse mode treats specially.
-fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// Render an exact byte length with stable digit grouping for an attachment terminal message.

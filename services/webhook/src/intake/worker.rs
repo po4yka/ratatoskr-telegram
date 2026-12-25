@@ -26,6 +26,7 @@ use tracing::Instrument as _;
 
 use crate::intake::QueuedUpdate;
 use crate::intake::access;
+use crate::intake::capture::CaptureRequest;
 use crate::intake::classify::supported;
 use crate::intake::github;
 use crate::intake::intent;
@@ -45,6 +46,8 @@ pub struct CaptureContext {
     pub(super) bot_api: bot_api::Client,
     blobs: BlobStore,
     max_attachment_bytes: u64,
+    /// Where the web client lives, when configured; the button of an analysis needs it.
+    pub(super) web_base_url: Option<url::Url>,
     /// Sent sign-in codes that are to be deleted once they are dead.
     pub(super) sign_in_messages: login::ExpiringMessages,
 }
@@ -71,8 +74,16 @@ impl CaptureContext {
             bot_api,
             blobs,
             max_attachment_bytes,
+            web_base_url: None,
             sign_in_messages: login::ExpiringMessages::default(),
         }
+    }
+
+    /// Link an analysis that is shown again to its page under `web_base_url`.
+    #[must_use]
+    pub fn with_web_base_url(mut self, web_base_url: Option<url::Url>) -> Self {
+        self.web_base_url = web_base_url;
+        self
     }
 }
 
@@ -388,12 +399,13 @@ async fn self_domain_action(
         return UpdateState::Processed.into();
     };
 
+    let update_id = i64::from(item.update.id.0);
     // A forwarded message is somebody else's text, not a command of the sender.
     if parts.forward.is_none() && parts.text.is_some_and(login::is_command) {
         return login::handle(
             database,
             item.bot_id,
-            i64::from(item.update.id.0),
+            update_id,
             parts.sender_id,
             parts.chat_id,
             context,
@@ -406,18 +418,11 @@ async fn self_domain_action(
         let metadata = parts.forward.clone().map(url_metadata);
         return match link {
             Some(url) => {
-                capture_run::run_capture(
-                    database,
-                    item.bot_id,
-                    parts.chat_id,
-                    parts.sender_id,
-                    platform_api::CaptureSource::Url(url),
-                    context,
-                    metadata,
-                )
-                .await
+                let source = platform_api::CaptureSource::Url(url);
+                let request = parts.capture(item.bot_id, update_id, source, metadata);
+                capture_run::run_capture(database, context, request).await
             }
-            None => handle_attachment(database, item.bot_id, &parts, context).await,
+            None => handle_attachment(database, item.bot_id, update_id, &parts, context).await,
         };
     }
 
@@ -440,18 +445,11 @@ async fn self_domain_action(
     }
 
     if let Some(intent) = parts.text.and_then(intent::parse) {
-        return capture_run::run_capture(
-            database,
-            item.bot_id,
-            parts.chat_id,
-            parts.sender_id,
-            platform_api::CaptureSource::Url(intent.url),
-            context,
-            None,
-        )
-        .await;
+        let source = platform_api::CaptureSource::Url(intent.url);
+        let request = parts.capture(item.bot_id, update_id, source, None);
+        return capture_run::run_capture(database, context, request).await;
     }
-    handle_attachment(database, item.bot_id, &parts, context).await
+    handle_attachment(database, item.bot_id, update_id, &parts, context).await
 }
 
 /// The callback half of [`self_domain_action`]: every callback belongs to the GitHub flow.
@@ -598,6 +596,29 @@ struct MessageParts<'a> {
     chat_id: i64,
     forward: Option<telegram_persistence::interaction_tokens::CaptureOrigin>,
     attachment: Option<MessageAttachment>,
+    /// The update reports an edit of a message.
+    edited: bool,
+}
+
+impl MessageParts<'_> {
+    /// The capture of `source`, sent by this message.
+    fn capture(
+        &self,
+        bot_id: i64,
+        update_id: i64,
+        source: platform_api::CaptureSource,
+        metadata: Option<telegram_persistence::interaction_tokens::IntentMetadata>,
+    ) -> CaptureRequest {
+        CaptureRequest {
+            bot_id,
+            update_id,
+            chat_id: self.chat_id,
+            telegram_user_id: self.sender_id,
+            edited: self.edited,
+            source,
+            metadata,
+        }
+    }
 }
 
 fn message_parts(kind: &bot_api::UpdateKind) -> Option<MessageParts<'_>> {
@@ -614,6 +635,7 @@ fn message_parts(kind: &bot_api::UpdateKind) -> Option<MessageParts<'_>> {
         chat_id: message.chat.id.0,
         forward: message.forward_origin().and_then(minimize_origin),
         attachment: message_attachment(message),
+        edited: matches!(kind, bot_api::UpdateKind::EditedMessage(_)),
     })
 }
 

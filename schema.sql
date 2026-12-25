@@ -148,6 +148,8 @@ comment on table telegram.updates is
 -- `last_rendered_at` records when the newest accepted revision was rendered. `last_event_at` is
 -- the accept-side watermark — the occurred_at of the newest ACCEPTED event — so staleness is
 -- judged against what was accepted, not only what was delivered.
+-- `retry_of` names the failed or cancelled operation that a resend of the same input replaced, so
+-- the newest attempt is found without asking Platform for each one.
 create table telegram.message_bindings (
     id                     uuid        not null primary key,
     bot_id                 bigint      not null,
@@ -158,6 +160,7 @@ create table telegram.message_bindings (
     last_rendered_at       timestamptz,
     last_event_at          timestamptz,
     terminal               boolean     not null default false,
+    retry_of               uuid,
     created_at             timestamptz not null default now(),
     updated_at             timestamptz not null default now(),
     unique (operation_id, chat_id)
@@ -167,6 +170,13 @@ comment on table telegram.message_bindings is
     'One live Telegram message per Platform operation and chat: the anchor the dispatcher edits '
     'as progress arrives. operation_id is an unenforced reference into Platform''s operation '
     'domain; message_id is NULL until a send is acknowledged and NULL again after an unbind.';
+
+create index message_bindings_retry_idx on telegram.message_bindings (retry_of, chat_id)
+    where retry_of is not null;
+
+comment on column telegram.message_bindings.retry_of is
+    'The ended operation that this one replaced, when the same input was sent again after a failure '
+    'or a cancellation.';
 
 comment on column telegram.message_bindings.terminal is
     'Set once when a terminal projection is accepted; every later event for the binding is '

@@ -35,9 +35,9 @@ and what the sender reads for every other attachment.
 
 - A stored PDF goes to `POST /v1/captures/blobs` with the `BlobRef` in the `blob` member and no URL. A URL
   capture goes to `POST /v1/captures` with a `url` member.
-- The acknowledgement, binding, intent and follow-up are the same as in
+- The acknowledgement, binding, intent, follow-up and the answer to a resend are the same as in
   [Article capture](article-capture.md).
-- The idempotency key covers the exact body. The same PDF message delivered twice gives one operation.
+- The idempotency key covers the exact body. The same PDF sent twice gives one operation.
   The same PDF sent plain and then forwarded gives two, with two acknowledgements. The same bytes with
   another media type give another operation.
 - A submission has an `origin` member only when the message is a forward. It holds the forward
