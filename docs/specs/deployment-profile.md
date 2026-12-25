@@ -7,13 +7,12 @@ host. `deploy/README.md` holds the procedure, and one test checks the facts belo
 
 | Role | Unit | Public listener | Admin listener |
 |---|---|---|---|
-| Webhook | `ratatoskr-telegram-webhook.service` | `127.0.0.1:8182` | port `9467` |
-| Dispatcher | `ratatoskr-telegram-dispatcher.service` | none | port `9468` |
+| Webhook | `ratatoskr-telegram-webhook.service` | `127.0.0.1:8182` | `127.0.0.1:9467` |
+| Dispatcher | `ratatoskr-telegram-dispatcher.service` | none | `127.0.0.1:9468` |
 
 - Each unit starts exactly one release binary with its own configuration file.
-- The examples bind the admin listeners to `0.0.0.0`, so that monitoring on the trusted host network
-  reaches them. Neither admin port may be published through the ingress, and the host firewall denies
-  public access.
+- The examples bind every listener to loopback, so that only processes on the host reach the admin
+  listeners, also on a host without a firewall. Neither admin port may be published through the ingress.
 
 ## Safety settings
 
@@ -25,8 +24,8 @@ host. `deploy/README.md` holds the procedure, and one test checks the facts belo
   listed paths.
 - Logs are appended under `/mnt/nvme/ratatoskr/logs` and rotated.
 - The units keep outbound HTTPS open, because the Bot API and other dependencies need it. A policy that
-  denies public egress fails validation. The bind addresses, the trusted ingress path and the firewall
-  limit who can reach the listeners.
+  denies public egress fails validation. The bind addresses and the trusted ingress path limit who can
+  reach the listeners.
 - Secrets come from root-owned files. They appear in no unit, checked-in example, command output or log.
 
 ## Startup order

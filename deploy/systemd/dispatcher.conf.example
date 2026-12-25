@@ -1,5 +1,5 @@
 # /etc/ratatoskr/telegram-dispatcher.conf -- root:ratatoskr-telegram-dispatcher 0640
-RATATOSKR__ADMIN__BIND=0.0.0.0:9468
+RATATOSKR__ADMIN__BIND=127.0.0.1:9468
 RATATOSKR__DATABASE__URL=postgres://ratatoskr_telegram:CHANGE-ME@127.0.0.1:5432/ratatoskr
 RATATOSKR__BOT_API__TOKEN_FILE=/etc/ratatoskr/secrets/telegram-bot-token
 RATATOSKR__PLATFORM__AUDIENCE=edge
