@@ -65,7 +65,7 @@ async fn preview_and_action_calls_use_platform_session_and_shared_contract() {
         RepositoryActionCapability::Metadata,
         preview.target,
         None,
-        ConfirmationEvidenceRef::parse("telegram-confirmation:flow-1").expect("evidence"),
+        Some(ConfirmationEvidenceRef::parse("telegram-confirmation:flow-1").expect("evidence")),
         RepositoryActionIdempotencyKey::parse("telegram-github-action.flow-1").expect("key"),
     )
     .expect("action");

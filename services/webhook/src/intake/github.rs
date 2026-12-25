@@ -5,7 +5,7 @@ use ratatoskr_github_contracts::{
     RepositoryActionCapability, RepositoryActionFailureReason, RepositoryActionIdempotencyKey,
     RepositoryActionRefusalReason, RepositoryActionRequest, RepositoryActionResult,
     RepositoryActionSkipReason, RepositoryDesiredBackupOutcome, RepositoryMetadataOutcome,
-    RepositoryPreviewResponse, RepositoryProviderStarOutcome,
+    RepositoryPreviewResponse, RepositoryProviderStarOutcome, RepositoryWatchOutcome,
 };
 use telegram_persistence::dialogues::{CallbackRefusal, DecisionTransition, ReleasingUpdate};
 use telegram_telemetry::metrics::{
@@ -124,6 +124,7 @@ fn skipped(reason: RepositoryActionSkipReason) -> &'static str {
     match reason {
         RepositoryActionSkipReason::NotApplicable => "skipped: not applicable",
         RepositoryActionSkipReason::PrerequisiteFailed => "skipped: prerequisite failed",
+        RepositoryActionSkipReason::StillHeld => "skipped: the repository is kept in another way",
         _ => "skipped: unsupported reason",
     }
 }
@@ -163,6 +164,18 @@ fn backup(outcome: &RepositoryDesiredBackupOutcome) -> &'static str {
     }
 }
 
+/// Only the result of `untrack` has a watch, so its success is a removal.
+fn watch(outcome: &RepositoryWatchOutcome) -> &'static str {
+    match outcome {
+        RepositoryWatchOutcome::Succeeded => "removed",
+        RepositoryWatchOutcome::AlreadyApplied => "there was none",
+        RepositoryWatchOutcome::Refused { reason } => refusal(*reason),
+        RepositoryWatchOutcome::Failed { reason } => failure(*reason),
+        RepositoryWatchOutcome::Skipped { reason } => skipped(*reason),
+        _ => "unsupported outcome",
+    }
+}
+
 /// Render GitHub's aggregate and every component without upgrading policy acceptance to backup.
 pub(super) fn render_result(result: &RepositoryActionResult) -> String {
     let title = match result.aggregate {
@@ -171,8 +184,12 @@ pub(super) fn render_result(result: &RepositoryActionResult) -> String {
         RepositoryActionAggregate::Failed => "Repository action failed",
         _ => "Repository action result unavailable",
     };
+    let watch = result
+        .watch
+        .as_ref()
+        .map_or_default(|outcome| format!("\nWatch: {}", watch(outcome)));
     format!(
-        "<b>{title}</b>\nMetadata: {}\nGitHub star: {}\nDesired backup: {}",
+        "<b>{title}</b>\nMetadata: {}\nGitHub star: {}\nDesired backup: {}{watch}",
         metadata(&result.metadata),
         star(&result.provider_star),
         backup(&result.desired_backup),
@@ -525,7 +542,7 @@ async fn execute_confirmed_action(
         action.mode,
         action.target,
         action.account_ref,
-        evidence,
+        Some(evidence),
         key,
     ) else {
         return Ok(CallbackOutcome::Failed);
@@ -729,5 +746,32 @@ mod tests {
         assert!(rendered.contains("Desired backup: failed: desired-policy publication"));
         assert!(!rendered.contains("backup completed"));
         assert!(!rendered.contains("backup verified"));
+        assert!(!rendered.contains("Watch"), "only an undo has a watch");
+    }
+
+    #[test]
+    fn the_result_of_an_undo_names_the_watch_and_why_the_backup_stays() {
+        for (watch, words) in [
+            (serde_json::json!({"status": "succeeded"}), "Watch: removed"),
+            (
+                serde_json::json!({"status": "already_applied"}),
+                "Watch: there was none",
+            ),
+        ] {
+            let result = serde_json::from_value(serde_json::json!({
+                "aggregate": "succeeded",
+                "metadata": {"status": "skipped", "reason": "not_applicable"},
+                "provider_star": {"status": "skipped", "reason": "not_applicable"},
+                "desired_backup": {"status": "skipped", "reason": "still_held"},
+                "watch": watch
+            }))
+            .expect("result contract");
+            let rendered = render_result(&result);
+            assert!(rendered.contains(words), "{rendered}");
+            assert!(
+                rendered.contains("Desired backup: skipped: the repository is kept in another way"),
+                "{rendered}"
+            );
+        }
     }
 }

@@ -2,12 +2,13 @@
 
 use ratatoskr_github_contracts::RepositoryActionCapability;
 
-const fn repository_mode_name(mode: RepositoryActionCapability) -> &'static str {
+/// The name of a mode that this bot offers, and `None` for every other one, such as an undo.
+const fn repository_mode_name(mode: RepositoryActionCapability) -> Option<&'static str> {
     match mode {
-        RepositoryActionCapability::Metadata => "metadata",
-        RepositoryActionCapability::Track => "track",
-        RepositoryActionCapability::Star => "star",
-        _ => "unsupported",
+        RepositoryActionCapability::Metadata => Some("metadata"),
+        RepositoryActionCapability::Track => Some("track"),
+        RepositoryActionCapability::Star => Some("star"),
+        _ => None,
     }
 }
 
@@ -20,6 +21,6 @@ pub(super) fn repository_mode(value: &str) -> Option<RepositoryActionCapability>
     }
 }
 
-pub(super) fn selection_action(mode: RepositoryActionCapability) -> String {
-    format!("select_{}", repository_mode_name(mode))
+pub(super) fn selection_action(mode: RepositoryActionCapability) -> Option<String> {
+    repository_mode_name(mode).map(|name| format!("select_{name}"))
 }
