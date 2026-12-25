@@ -206,6 +206,41 @@ async fn an_unknown_analysis_sends_the_notification_alone() {
     assert_eq!(button(&sent[0]), None);
 }
 
+/// Channel Digests announces a scheduled digest: it belongs to no operation and names no analysis,
+/// because its address is a page of the web client and not a document.
+#[tokio::test]
+async fn a_ready_digest_shows_its_text_and_link_as_they_are() {
+    let test = person(true).await;
+    let link = "https://web.test/digests/018f0000-0000-7000-8000-000000000501";
+    let mut raised: Value = serde_json::from_slice(&raised()).unwrap();
+    raised["producer"] = json!("ratatoskr-channel-digests");
+    raised["correlation_id"] = json!("event:018f0000-0000-7000-8000-000000000603");
+    let notification = raised["payload"].as_object_mut().unwrap();
+    notification.remove("operation_ref");
+    notification.remove("analysis_ref");
+    notification.insert("title".into(), json!("Your channel digest is ready"));
+    notification.insert("message".into(), json!(format!("Read it: {link}")));
+    // A read of an analysis would be tried again instead of sent.
+    let reader = reader(StatusCode::SERVICE_UNAVAILABLE).await;
+    let delivery = Delivery {
+        stream_sequence: Some(1),
+        attempt: 1,
+    };
+
+    let bytes = raised.to_string().into_bytes();
+    let disposition =
+        process_delivery(&test.database, BOT, Some(&reader), delivery, &bytes, T0).await;
+
+    assert_eq!(disposition, TransportDisposition::Ack);
+    let sent = queued(&test).await;
+    assert_eq!(sent.len(), 1);
+    let shown = sent[0]["text"].as_str().unwrap();
+    assert!(shown.starts_with("<b>Your channel digest is ready</b>"));
+    assert!(shown.ends_with(&format!("Read it: {link}")), "{shown}");
+    assert_eq!(button(&sent[0]), None);
+    assert!(sent[0].get("reply_to_message_id").is_none(), "{}", sent[0]);
+}
+
 /// A class that the person switched off is not worth a read.
 #[tokio::test]
 async fn a_switched_off_class_sends_nothing() {

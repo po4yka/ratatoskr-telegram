@@ -56,6 +56,9 @@ according to the preferences that the recipient set with `/settings`.
 - `analysis_ready` announces an analysis that was deferred when its capture ended. When it names one in
   `analysis_ref`, the message shows that analysis as [Article capture](article-capture.md) describes it,
   without the "Source" link, read with the session of the recipient.
+- `analysis_ready` without `analysis_ref` shows its title and its detail, without a read and without a
+  button. So Channel Digests announces a scheduled digest: the detail holds the address of its page as
+  text, which Telegram makes a link.
 - When Platform does not know the analysis, the message holds the title and the detail only. When
   Platform cannot answer, the bus message is redelivered after 30 seconds; the fifth delivery sends the
   title and the detail, with the button to the page of the analysis when the web address is configured.
