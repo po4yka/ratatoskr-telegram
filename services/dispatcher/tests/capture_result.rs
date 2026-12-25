@@ -413,6 +413,55 @@ async fn a_capture_with_only_a_document_ends_as_before() {
     dispatcher.stop().await;
 }
 
+fn saved_post() -> Value {
+    json!({"result_kind": "social.post",
+           "target": "social_source:018f0000-0000-7000-8000-000000000a31"})
+}
+
+/// A saved post without an analysis has nothing to read here, and the message says how to get one.
+#[tokio::test]
+async fn a_saved_post_without_an_analysis_says_how_to_get_one() {
+    let platform = Platform::finished(
+        snapshot("succeeded", &json!([saved_post()]), &json!([])),
+        Vec::new(),
+    );
+    let db = capture().await;
+    let dispatcher = Dispatcher::start(&db, sessions(&platform).await, Some("https://web.test"));
+
+    let shown = edit_number(&db, 2).await;
+
+    for part in [
+        "The post is saved, without an analysis",
+        "open the post in the browser",
+        "Ratatoskr extension",
+        "https://example.test/a?b=1&amp;c=2",
+    ] {
+        assert!(text(&shown).contains(part), "{part}: {}", text(&shown));
+    }
+    assert_eq!(button(&shown), None, "there is no page to open");
+    assert_eq!(platform.reads.load(Ordering::SeqCst), 0);
+    dispatcher.stop().await;
+}
+
+/// A post whose operation names an analysis is shown like every other analysis.
+#[tokio::test]
+async fn a_saved_post_with_an_analysis_shows_the_analysis() {
+    let analysis = json!({"result_kind": "knowledge.analysis",
+                          "target": format!("analysis:{ANALYSIS}")});
+    let platform = Platform::finished(
+        snapshot("succeeded", &json!([saved_post(), analysis]), &json!([])),
+        vec![article()],
+    );
+    let db = capture().await;
+    let dispatcher = Dispatcher::start(&db, sessions(&platform).await, Some("https://web.test"));
+
+    let shown = edit_number(&db, 2).await;
+
+    assert!(text(&shown).contains("Dogs bark"), "{}", text(&shown));
+    assert!(!text(&shown).contains("without an analysis"));
+    dispatcher.stop().await;
+}
+
 /// An outage delays the summary, not the news that the capture is done.
 #[tokio::test]
 async fn an_unavailable_analysis_is_shown_when_it_can_be_read() {

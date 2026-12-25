@@ -14,6 +14,8 @@ use crate::projection::event::{CaptureResult, OperationStatus};
 const ANALYSIS_RESULT: &str = "knowledge.analysis";
 /// The result kind of a saved text.
 const DOCUMENT_RESULT: &str = "content.document";
+/// The result kind of a post in the library of its provider.
+const POST_RESULT: &str = "social.post";
 /// The one warning that promises an analysis later.
 const DEFERRED_WARNING: &str = "knowledge.analysis.deferred";
 
@@ -86,11 +88,22 @@ pub(crate) fn analysis_id(reference: &str) -> Option<Uuid> {
     reference.strip_prefix("analysis:")?.parse().ok()
 }
 
-/// Only a partial success says something about a missing analysis. A plain success with a document
-/// comes from services that do not report the analysis yet.
+/// A plain success with a document comes from services that do not report the analysis yet, so only
+/// a partial success says something about the analysis of a document. A post is different: its service
+/// ends the operation itself only when nothing was sent to the analysis.
 fn without_analysis(operation: &OperationSnapshotView, status: OperationStatus) -> CaptureResult {
+    let has = |kind: &str| {
+        operation
+            .results
+            .iter()
+            .any(|result| result.result_kind == kind)
+    };
     if status != OperationStatus::PartiallySucceeded {
-        return CaptureResult::Unstated;
+        return if has(POST_RESULT) {
+            CaptureResult::PostOnly
+        } else {
+            CaptureResult::Unstated
+        };
     }
     if operation
         .warnings
@@ -99,11 +112,7 @@ fn without_analysis(operation: &OperationSnapshotView, status: OperationStatus) 
     {
         return CaptureResult::AnalysisDeferred;
     }
-    if operation
-        .results
-        .iter()
-        .any(|result| result.result_kind == DOCUMENT_RESULT)
-    {
+    if has(DOCUMENT_RESULT) {
         return CaptureResult::TextOnly;
     }
     CaptureResult::Unstated

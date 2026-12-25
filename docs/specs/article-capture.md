@@ -69,7 +69,9 @@ and [Operation projection](operation-projection.md) the rules for each edit.
 - A submission that resolves to an operation that already has a binding in the chat adds no second
   acknowledgement.
 - A progress frame that arrives while the acknowledgement is still queued counts for the binding, and
-  renders once the message exists.
+  renders once the message exists. So an operation that ends before its acknowledgement was sent still
+  shows the acknowledgement first and then gets one edit with the final text, also when Telegram delays the
+  acknowledgement with a `429`.
 
 ## Following the operation
 
@@ -99,8 +101,11 @@ no push.
 | A result `knowledge.analysis` with the target `analysis:<uuid>` | The analysis |
 | `partially_succeeded` with the warning `knowledge.analysis.deferred` | The text is saved and the analysis follows; no button |
 | `partially_succeeded` with a `content.document` and any other warning | The text is saved, without an analysis; no button |
+| `succeeded` with a `social.post` and no `knowledge.analysis` | The post is saved, without an analysis; if its text is missing, the user can open the post in the browser and save it with the Ratatoskr extension; no button |
 | Anything else, such as only a `content.document` | The final message below |
 
+- A `social.post` does not say whether the text of the post is known, so the message does not claim that
+  it is missing.
 - The analysis shows its title, its summary and its key points, all escaped, and a "Source" link to the
   captured address. The visible text is at most 3900 characters, counted after the entities are parsed.
   The title is cut at 256 and the summary at 2000 characters. A key point is shown whole, and "+N more"

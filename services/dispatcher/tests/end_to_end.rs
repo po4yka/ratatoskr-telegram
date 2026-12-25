@@ -27,6 +27,9 @@ use ratatoskr_telegram_dispatcher::projection::{
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use sqlx::types::Uuid;
+use telegram_persistence::interaction_tokens::{
+    NewOperationIntent, OperationIntentPayload, TokenScope,
+};
 use telegram_persistence::outbound_jobs::{MessagePayload, NewOutboundJob, OutboundJobKind};
 use telegram_persistence::test_support::TestDatabase;
 use url::Url;
@@ -384,6 +387,94 @@ async fn drive_lifecycle(
         !sender.run_once().await.expect("drained"),
         "the queue must be empty after the terminal render"
     );
+}
+
+/// The queued acknowledgement of one accepted capture, as the webhook stores it.
+async fn accept_capture(db: &TestDatabase, operation: Uuid) {
+    let payload = MessagePayload::text("Capturing");
+    db.database
+        .record_accepted_capture_projection(
+            &NewOperationIntent {
+                scope: TokenScope {
+                    bot_id: BOT_ID,
+                    telegram_user_id: CHAT,
+                    chat_id: CHAT,
+                    message_id: None,
+                },
+                operation_id: operation,
+                payload: OperationIntentPayload {
+                    source_url: Some("https://example.test/post".to_owned()),
+                    metadata: None,
+                },
+                expires_at: T0 + 1_000,
+            },
+            &NewOutboundJob {
+                bot_id: BOT_ID,
+                chat_id: CHAT,
+                kind: OutboundJobKind::SendMessage,
+                content_hash: payload.canonical().expect("payload"),
+                payload,
+                operation_id: Some(operation),
+                revision: None,
+                correlation_id: None,
+                next_attempt_at: None,
+            },
+            T0,
+        )
+        .await
+        .expect("the accepted capture");
+}
+
+/// The operation ends before its acknowledgement left the queue, and Telegram delays that
+/// acknowledgement. It still goes out first, and the one message then gets the final text.
+#[tokio::test]
+async fn an_operation_that_ends_at_once_keeps_its_order() {
+    let db = database().await;
+    let operation = Uuid::now_v7();
+    accept_capture(&db, operation).await;
+    let harness = Harness::spawn(Arc::new(Mutex::new(vec![(0, too_many_requests(1))])));
+    let fake_clock = FakeClock::at(T0);
+    let clock: Arc<dyn Clock> = fake_clock.clone();
+    let (consumer, sender) = composed(&db, &harness, &clock);
+
+    let running = running_event(operation, Uuid::now_v7(), T0, "capture_queued");
+    let ended = OperationEvent {
+        event_id: Uuid::now_v7(),
+        status: OperationStatus::Succeeded,
+        stage: Some("capture_preserved".to_owned()),
+        ..running.clone()
+    };
+    for event in [&running, &ended] {
+        let outcome = consumer.accept(event).await.expect("accept");
+        assert_eq!(outcome, AcceptOutcome::Recorded, "in the same second");
+    }
+    assert!(sender.run_once().await.expect("the refused attempt"));
+    assert!(
+        !sender.run_once().await.expect("a wait"),
+        "the final text does not pass the waiting acknowledgement"
+    );
+    // The rate limit lets one call through in each second.
+    for _ in 0..5 {
+        fake_clock.advance_secs(2);
+        while sender.run_once().await.expect("drain") {}
+    }
+
+    let calls: Vec<(String, Value)> = harness
+        .calls()
+        .into_iter()
+        .map(|call| {
+            let method = call.path.rsplit('/').next().expect("method").to_lowercase();
+            (method, call.body.expect("body"))
+        })
+        .collect();
+    let methods: Vec<&str> = calls.iter().map(|(method, _)| method.as_str()).collect();
+    assert_eq!(methods, ["sendmessage", "sendmessage", "editmessagetext"]);
+    let (_, last) = calls.last().expect("the edit");
+    assert_eq!(last["message_id"], json!(555), "the acknowledged message");
+    let text = last["text"].as_str().expect("text");
+    assert!(text.starts_with("<b>Completed</b>"), "{text}");
+
+    db.cleanup().await.expect("cleanup");
 }
 
 /// A job enqueued but never delivered survives a "process restart": a freshly constructed sender

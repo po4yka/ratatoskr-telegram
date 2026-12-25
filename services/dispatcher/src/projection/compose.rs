@@ -38,7 +38,7 @@ pub fn compose_terminal(
 
     let has_no_page = matches!(
         event.result,
-        CaptureResult::AnalysisDeferred | CaptureResult::TextOnly
+        CaptureResult::AnalysisDeferred | CaptureResult::TextOnly | CaptureResult::PostOnly
     );
     let wants_button = intent.is_some()
         && username.is_some()
