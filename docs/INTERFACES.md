@@ -2,7 +2,7 @@
 
 ## Bot API inbound
 
-Webhook updates for messages, commands, documents, forwarded messages, callback queries, and supported Mini App data. Validate secret/header, body limits/schema, bot identity, and deduplicate update ID.
+Webhook updates for messages, commands, documents, forwarded messages, and callback queries. Validate secret/header, body limits/schema, bot identity, and deduplicate update ID.
 
 Callback data is exactly one opaque registry token. Presentation verifies bot/user/chat/message,
 expiry, one-time state, and expected dialogue version transactionally. An unusable recognized

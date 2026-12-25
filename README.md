@@ -123,7 +123,7 @@ The primary implementation uses the official HTTP Bot API. A Telegram user sessi
 - forwarded messages received by the bot;
 - uploaded files;
 - inline keyboards;
-- Mini App launch and authentication;
+- Mini App launch and authentication (planned, item 9);
 - operation notifications.
 
 A future requirement to read the user's private Telegram dialogs or channel history on their behalf would require a separate, explicitly consented MTProto connector with its own credentials and threat model. It must not be silently added to this service.
@@ -168,7 +168,7 @@ The final response may contain:
 - concise summary or extraction result;
 - completion or partial-warning state;
 - `Open`, `Retry`, `Add to collection`, and related actions;
-- a deep link into the Mini App or full web client.
+- one button: `Open`, a link into the web client, or a deep link that opens the bot chat (`/start <token>`).
 
 The dispatcher follows each operation over Platform's Server-Sent Events stream. `RATATOSKR__PLATFORM__TIMEOUT_SECONDS` (default 10) bounds Platform request/response calls and the connection to the stream, not the stream itself: a progress stream stays open for as long as Platform keeps sending frames or its 15 second keep-alives, and it ends only when it has received no byte for 45 seconds (`PLATFORM_STREAM_IDLE_TIMEOUT`, three keep-alive intervals). An operation that stays queued or running for minutes is therefore followed over one connection. The Bot API client keeps its own whole-call timeout.
 
@@ -195,7 +195,7 @@ Every repository action (`metadata`, `track`, and `star`) requires:
 
 - a connected GitHub account;
 - the required provider scope;
-- an explicit inline-button or Mini App confirmation;
+- an explicit inline-button confirmation;
 - an idempotency key;
 - an audit record;
 - truthful partial-success reporting.
@@ -276,7 +276,10 @@ Rules:
 
 ## Telegram Mini App
 
-The Mini App provides a richer UI for:
+There is no Mini App today. The bot opens none, and no code in this repository serves or authenticates one. It is
+planned as item 9 of `docs/IMPLEMENTATION_PLAN.md`.
+
+The planned Mini App will provide a richer UI for:
 
 - adding an article and selecting analysis policy;
 - choosing tags and local collections;
@@ -289,11 +292,12 @@ The Mini App provides a richer UI for:
 - opening article and repository details;
 - managing Telegram notification preferences.
 
-The Mini App frontend is expected to be a separate entrypoint in the shared web-client codebase, while this repository owns Telegram-specific server integration and authentication.
+Its frontend is expected to be a separate entrypoint in the shared web-client codebase, while this repository will own the Telegram-specific server integration and authentication.
 
 ## Mini App authentication
 
-Authentication uses raw Telegram `initData`, validated on the server. Client-parsed `initDataUnsafe` is never trusted.
+Nothing in this section is implemented (plan item 9). Authentication will use raw Telegram `initData`, validated on the
+server. Client-parsed `initDataUnsafe` must never be trusted.
 
 Planned flow:
 
@@ -307,7 +311,7 @@ Telegram opens Mini App
   -> Platform issues a short-lived Ratatoskr session
 ```
 
-Security requirements:
+Security requirements for that flow:
 
 - bot token remains only in this service;
 - HMAC/signature verification follows the current Telegram contract;
@@ -317,7 +321,7 @@ Security requirements:
 - the Mini App receives no bot token or provider credential;
 - account linking is auditable and revocable.
 
-The Mini App uses the normal HTTPS Edge API for domain work. `sendData` or arbitrary Web App payloads are treated as untrusted input, not as authenticated commands.
+The Mini App will use the normal HTTPS Edge API for domain work. `sendData` or arbitrary Web App payloads must be treated as untrusted input, not as authenticated commands.
 
 ## Deep links and intents
 
@@ -411,7 +415,7 @@ Rules:
 - unauthorized users receive no answer, and the refusal class is visible only in telemetry;
 - group/supergroup support is disabled until separately designed;
 - commands are bound to the initiating Telegram user and chat;
-- callbacks and Mini App intents cannot be transferred to another user;
+- callbacks and deep-link intents cannot be transferred to another user;
 - privileged GitHub or backup operations recheck Ratatoskr authorization;
 - bot administrators are not inferred solely from Telegram chat roles.
 
@@ -445,7 +449,7 @@ A request to Platform never carries a provider token, and it uses an opaque sour
 2. Webhook requests verify the configured secret token.
 3. Telegram update IDs and event IDs are deduplicated.
 4. Webhook handlers return promptly and never wait for long domain work.
-5. Raw Mini App `initData` is validated server-side; `initDataUnsafe` is not trusted.
+5. Mini App authentication (planned, item 9) must validate raw `initData` server-side; `initDataUnsafe` is not trusted.
 6. Deep links and callbacks use opaque, user-bound, expiring tokens.
 7. A pasted GitHub URL does not imply consent to star or back up.
 8. GitHub and other provider credentials never enter Telegram state.
