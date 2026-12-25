@@ -373,3 +373,31 @@ async fn confirmed_metadata_never_carries_the_star_account_reference() {
         "non-star actions must satisfy the shared contract"
     );
 }
+
+/// A preview that names an action without a button here keeps the buttons of the others.
+#[tokio::test]
+async fn a_preview_with_an_undo_action_offers_only_the_known_actions() {
+    let test = TestDatabase::create().await.expect("database");
+    let mut preview = preview();
+    preview.available_actions = vec![
+        RepositoryActionCapability::Metadata,
+        RepositoryActionCapability::Untrack,
+        RepositoryActionCapability::Unstar,
+        RepositoryActionCapability::Star,
+    ];
+
+    let dialogue = test
+        .database
+        .create_repository_preview_dialogue(BOT, OWNER, CHAT, &preview, T0, T0 + 900)
+        .await
+        .expect("the preview keeps its buttons");
+
+    let offered: Vec<_> = dialogue.selections.iter().map(|item| item.mode).collect();
+    assert_eq!(
+        offered,
+        [
+            RepositoryActionCapability::Metadata,
+            RepositoryActionCapability::Star
+        ]
+    );
+}

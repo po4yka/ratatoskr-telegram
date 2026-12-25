@@ -647,8 +647,10 @@ impl Database {
 
         let mut selections = Vec::with_capacity(preview.available_actions.len());
         for mode in &preview.available_actions {
+            let Some(action) = selection_action(*mode) else {
+                continue;
+            };
             let token = mint_token();
-            let action = selection_action(*mode);
             insert_callback_authority(
                 &mut transaction,
                 NewCallbackAuthority {

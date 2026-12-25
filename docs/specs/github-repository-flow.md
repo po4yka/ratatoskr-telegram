@@ -21,6 +21,9 @@ the result is reported. The owner sees two messages with buttons and one result 
 | `track` | track and request backup |
 | `star` | star on GitHub, catalog, and request backup |
 
+- The bot offers no undo. When a preview names another mode, such as `untrack` or `unstar`, the card leaves
+  that mode out and keeps the other buttons.
+
 ## Confirmation
 
 - Pressing a mode button writes nothing. It moves the [dialogue](dialogue-state.md) to `confirming` and
@@ -46,6 +49,8 @@ the result is reported. The owner sees two messages with buttons and one result 
 - The action goes to `POST /v1/gh/repositories/actions`. The result message lists the metadata, the
   GitHub star and the desired backup separately, with the meaning that GitHub returned.
 - The outcomes succeeded, already applied, refused, failed and skipped stay distinguishable.
+- A result with a watch, which only `untrack` has, also says whether the watch was removed or there was
+  none. A backup that stays because the user keeps the repository in another way says so.
 - An accepted backup reads as "desired policy accepted (not yet verified)", never as a completed or
   verified backup.
 - A partial result names each component, successful or not. The service neither offers nor performs a
