@@ -10,7 +10,8 @@
 
 ## 1. Purpose
 
-`ratatoskr-telegram` provides a Telegram bot and Telegram Mini App integration for Ratatoskr.
+`ratatoskr-telegram` provides a Telegram bot for Ratatoskr. A Telegram Mini App integration is planned
+(item 9).
 
 It enables users to:
 
@@ -18,7 +19,7 @@ It enables users to:
 - add GitHub repositories in `metadata`, `track`, or `star` mode;
 - choose lists, backup options, collections, tags, and notes;
 - view operation progress and terminal results;
-- search or open archived content through a Mini App;
+- search archived content through bot commands (and, once item 9 exists, through a Mini App);
 - receive configured notifications.
 
 The service owns Telegram interaction and projection state. It does not own extracted documents, GitHub repository state, backups, summaries, embeddings, or provider credentials other than the Telegram bot credential.
@@ -35,7 +36,7 @@ flowchart LR
     Bus[(NATS JetStream)]
     Platform[ratatoskr-platform]
     Domains[Extractor / GitHub / Knowledge / Vault]
-    MiniApp[Telegram Mini App]
+    MiniApp[Telegram Mini App - planned]
 
     User --> Telegram
     Telegram --> Webhook
@@ -46,8 +47,8 @@ flowchart LR
     Bus --> Dispatcher
     Dispatcher --> DB
     Dispatcher --> Telegram
-    User --> MiniApp
-    MiniApp --> Platform
+    User -.-> MiniApp
+    MiniApp -.-> Platform
 ```
 
 The webhook path acknowledges Telegram quickly. Durable domain work continues asynchronously through Platform and the event bus.
@@ -82,7 +83,7 @@ ratatoskr-telegram/
 └── docs/
 ```
 
-The Mini App frontend can live in `ratatoskr-web` as a separate entrypoint. This repository owns backend validation and Telegram-specific contracts, not the React UI bundle.
+The Mini App frontend can live in `ratatoskr-web` as a separate entrypoint. This repository will own backend validation and Telegram-specific contracts, not the React UI bundle.
 
 ## 4. Deployables
 
@@ -180,7 +181,7 @@ sequenceDiagram
 
 Telegram may retry delivery. `update_id` is unique and persisted before side effects. Duplicate updates return success without repeating commands or Bot API writes.
 
-Callback and Mini App actions also have independent one-time/idempotency tokens.
+Callback actions also have independent one-time/idempotency tokens.
 
 ### 7.3. Fast acknowledgement
 
@@ -443,6 +444,8 @@ server-side authority rather than treating this Bot API `/start` transport as a 
 
 ## 15. Telegram Mini App architecture
 
+Nothing in this section is implemented (item 9). It describes the target.
+
 The Mini App frontend is a client of Platform and shares components/contracts with `ratatoskr-web` where practical.
 
 Possible frontend layout:
@@ -462,6 +465,8 @@ ratatoskr-web/
 Telegram-specific frontend code handles launch parameters, theme/viewport integration, back button, and closing behavior. Domain data still comes from Platform APIs.
 
 ## 16. Mini App authentication
+
+Nothing in this section is implemented (item 9). It describes the target.
 
 ### 16.1. Trust boundary
 
@@ -746,8 +751,8 @@ Interaction and delivery state remain distinct from domain operation state.
 - Webhook secret is validated before parsing/processing.
 - Updates, callback data, deep links, files, text, and forwarded metadata are hostile input.
 - `update_id`, callback tokens, and intents are deduplicated/replay-protected.
-- Mini App raw `initData` is verified server-side and age-checked.
-- `initDataUnsafe` and `web_app_data` are never trusted as authorization.
+- Mini App raw `initData` must be verified server-side and age-checked (planned, item 9).
+- `initDataUnsafe` and `web_app_data` must never be trusted as authorization.
 - Provider tokens never enter Telegram.
 - External writes require explicit confirmation and owning-service validation.
 - Bot messages escape untrusted text and do not expose private blobs/secrets.
@@ -841,7 +846,7 @@ telegram-dispatcher:
   operation/domain event subscriptions
 ```
 
-Both require PostgreSQL and NATS JetStream. The Mini App static frontend is deployed with the web client and communicates with Platform over HTTPS.
+Both require PostgreSQL and NATS JetStream. The planned Mini App static frontend will be deployed with the web client and communicate with Platform over HTTPS.
 
 Webhook setup/rotation is an explicit deployment operation. Readiness confirms database/event-bus availability and required secret configuration; it does not send test messages automatically.
 
@@ -853,7 +858,7 @@ Webhook setup/rotation is an explicit deployment operation. Readiness confirms d
 4. Long-running domain work is represented by Platform operations.
 5. Webhook and outbound dispatcher have separate runtime responsibilities.
 6. Bot token never leaves Telegram service.
-7. Mini App authentication is validated server-side from raw `initData`.
+7. Mini App authentication (planned, item 9) must be validated server-side from raw `initData`.
 8. Callback data and deep links contain opaque tokens, not sensitive payloads.
 9. External provider writes require explicit confirmation.
 10. Message projections are not domain source of truth.

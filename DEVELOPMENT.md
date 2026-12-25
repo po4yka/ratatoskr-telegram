@@ -43,8 +43,8 @@ one message twice converges on Platform's original operation, while the same con
 separate operation - and acceptance pre-creates the message binding, writes an opaque deep-link
 intent, and enqueues exactly one HTML acknowledgment. A dispatcher follower consumes Platform's per-operation
 SSE stream into the existing projection seam (dedupe by frame id, `Last-Event-ID` resume, stop at
-terminal), and terminal renders add the fallback hyperlink plus a Mini App button backed by the
-intent record. Platform outages settle updates as failed after bounded retries; no acknowledgment
+terminal), and terminal renders add the fallback hyperlink plus a deep-link button into the bot chat,
+backed by the intent record. Platform outages settle updates as failed after bounded retries; no acknowledgment
 is sent for an unaccepted capture, and the sender instead gets one static reply that the item was
 not saved (temporarily unavailable, or not accepted). A Platform conflict is retried like any
 transient class, and a rejected session credential is dropped, exchanged again and the capture
@@ -312,7 +312,8 @@ cannot write the binary-derived fingerprint and the next service startup will re
 2. Acknowledge quickly; process durable interactions asynchronously.
 3. Keep Telegram identity/interaction/message projection state separate from article, GitHub,
    Vault, and Knowledge authority.
-4. Use exact opaque callback/deep-link tokens and validate Mini App identity server-side.
+4. Use exact opaque callback/deep-link tokens. Validate Mini App identity server-side
+   when item 9 adds it.
 5. Test replay, ordering, callback expiry, rate limits, partial domain results, edits/deletes,
    restart, and reauthorization as those items land.
 

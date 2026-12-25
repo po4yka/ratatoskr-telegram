@@ -8,7 +8,7 @@ Required tests:
 - Callback token grammar/scope/expiry/single-use/concurrent replay, dialogue expected-version and
   timeout transitions, opaque `/start` ownership/replay, and bounded cleanup that preserves live
   authority plus operation/message-binding state.
-- Mini App `initData` valid/invalid signature, stale auth time, wrong bot/audience, replay, user mismatch.
+- With item 9, not before it: Mini App `initData` valid/invalid signature, stale auth time, wrong bot/audience, replay, user mismatch.
 - Article flow and GitHub metadata/track/star confirmation/partial-result matrices, including a
   fake Platform/GitHub server that counts action calls and proves preview and selection perform zero.
 - Message projection ordering, stale events, edit coalescing, send/edit failure, blocked bot, deletion, retry-after, global/per-chat limits.
