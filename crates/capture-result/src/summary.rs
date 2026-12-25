@@ -5,8 +5,6 @@ use telegram_persistence::outbound_jobs::MessagePayload;
 use url::Url;
 use uuid::Uuid;
 
-use super::render::escape_html;
-
 /// The budget of the visible text. Telegram allows 4096 after it parsed the entities, so tags and
 /// escapes do not count. UTF-16 units never undercount a character.
 const VISIBLE_CAP: usize = 3900;
@@ -81,7 +79,32 @@ pub fn analysis_button(web_base_url: &Url, analysis_id: Uuid) -> serde_json::Val
         path.pop_if_empty()
             .extend(["documents", &analysis_id.to_string()]);
     }
-    super::compose::url_button(page.as_str())
+    url_button(page.as_str())
+}
+
+/// The inline-keyboard JSON carrying exactly one URL button.
+#[must_use]
+pub fn url_button(target: &str) -> serde_json::Value {
+    serde_json::json!({
+        "inline_keyboard": [[{"text": "Open", "url": target}]]
+    })
+}
+
+/// Escape the five characters Telegram's HTML parse mode treats specially.
+#[must_use]
+pub fn escape_html(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
 }
 
 fn units(text: &str) -> usize {

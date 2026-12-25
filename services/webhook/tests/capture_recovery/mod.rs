@@ -423,6 +423,10 @@ async fn concurrent_accepted_capture_recovery_enqueues_one_acknowledgement() {
     .await
     .expect("both update states");
     let counts = projection_counts(&database, operation).await;
+    let messages: i64 = sqlx::query_scalar("select count(*) from telegram.outbound_jobs")
+        .fetch_one(database.pool())
+        .await
+        .expect("message count");
     let capture_calls = state.capture_calls.load(Ordering::SeqCst);
     let keys = state
         .idempotency_keys
@@ -449,6 +453,7 @@ async fn concurrent_accepted_capture_recovery_enqueues_one_acknowledgement() {
     assert_eq!(capture_calls, 2, "both accepted replays reached Platform");
     assert_eq!(keys.len(), 2, "both submissions recorded their identity");
     assert_eq!(keys[0], keys[1], "both submissions use one idempotency key");
+    assert_eq!(messages, 2, "the update that lost is answered too");
     assert_eq!(counts.bindings, 1, "one operation binding wins");
     assert_eq!(counts.intents, 1, "one operation intent wins");
     assert_eq!(counts.outbound, 1, "one acknowledgement wins");

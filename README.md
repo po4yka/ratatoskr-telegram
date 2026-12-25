@@ -57,6 +57,7 @@ ratatoskr-telegram/
 │   ├── persistence/     # PostgreSQL pool, embedded schema, durable update admission and claims
 │   ├── bot-api/         # the typed Bot API client boundary over teloxide (item 2)
 │   ├── platform-api/    # the typed Platform client: assertions, captures, GitHub, library, SSE
+│   ├── capture-result/  # reading what a capture left behind, and the message that shows its analysis
 │   └── blob-store/      # content-addressed storage for accepted attachments (item 6)
 ├── services/
 │   ├── webhook/         # ratatoskr-telegram-webhook: durable intake + recovery worker
@@ -388,6 +389,7 @@ last_rendered_revision
 last_rendered_at
 last_event_at
 terminal
+retry_of
 ```
 
 This allows the dispatcher to edit progress safely, avoid duplicate final messages, and recover after restarts.

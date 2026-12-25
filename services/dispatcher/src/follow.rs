@@ -10,11 +10,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use capture_result::Resolved;
 use tokio::sync::mpsc::Sender;
 use uuid::Uuid;
 
-use crate::follow_result::{self, Resolved};
-use crate::projection::event::{CaptureResult, OperationEvent};
+use crate::projection::event::{CaptureResult, OperationEvent, OperationStatus};
 
 /// How long between binding scans. Small enough that a capture's first frames arrive well within
 /// a human's patience; large enough that an idle deployment issues no meaningful load.
@@ -315,7 +315,7 @@ impl OperationFollower {
         for pause in self.result_retries.iter() {
             tokio::time::sleep(*pause).await;
             let operation_id = terminal.operation_id;
-            let Resolved::Settled(result) = follow_result::resolve(
+            let Resolved::Settled(result) = resolve_result(
                 &self.database,
                 &self.sessions,
                 owner,
@@ -373,14 +373,8 @@ impl OperationFollower {
             let mut unread = None;
             if terminal {
                 let status = event.status;
-                match follow_result::resolve(
-                    &self.database,
-                    &self.sessions,
-                    owner,
-                    operation_id,
-                    status,
-                )
-                .await
+                match resolve_result(&self.database, &self.sessions, owner, operation_id, status)
+                    .await
                 {
                     Resolved::Settled(result) => event.result = result,
                     Resolved::Unavailable(known) => {
@@ -400,6 +394,36 @@ impl OperationFollower {
     }
 }
 
+/// Learn what `operation_id` left behind for `owner`.
+async fn resolve_result(
+    database: &telegram_persistence::Database,
+    sessions: &platform_api::session::SessionSource,
+    owner: &str,
+    operation_id: Uuid,
+    status: OperationStatus,
+) -> Resolved {
+    let partially = match status {
+        OperationStatus::Succeeded => false,
+        OperationStatus::PartiallySucceeded => true,
+        _ => return Resolved::Settled(CaptureResult::Unstated),
+    };
+    // The access may have ended since the capture, and what follows is private content.
+    let allowed = match owner.parse() {
+        Ok(person) => database.may_see_result(person, operation_id).await,
+        Err(_) => Ok(false),
+    };
+    match allowed {
+        Ok(true) => {}
+        Ok(false) => return Resolved::Settled(CaptureResult::Unstated),
+        Err(error) => return capture_result::unavailable(&error, CaptureResult::Unstated),
+    }
+    match sessions.operation(owner, operation_id).await {
+        Ok(operation) => capture_result::read_result(sessions, owner, &operation, partially).await,
+        Err(platform_api::PlatformError::NotFound) => Resolved::Settled(CaptureResult::Unstated),
+        Err(error) => capture_result::unavailable(&error, CaptureResult::Unstated),
+    }
+}
+
 /// What [`OperationFollower::pump`] decided after draining one stream.
 enum Pump {
     /// Reopen the stream and keep following.
@@ -415,7 +439,6 @@ enum Pump {
 /// contract; the mapping exists so neither side imports the other's types.
 #[must_use]
 pub(crate) fn map_frame(operation_id: Uuid, frame: platform_api::ProgressFrame) -> OperationEvent {
-    use crate::projection::event::OperationStatus;
     OperationEvent {
         event_id: frame.event_id,
         occurred_at_secs: frame.observed_at_secs,

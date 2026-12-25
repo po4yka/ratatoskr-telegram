@@ -15,6 +15,7 @@ mod github;
 mod intent;
 mod library;
 mod login;
+mod resend;
 pub mod settings;
 mod worker;
 

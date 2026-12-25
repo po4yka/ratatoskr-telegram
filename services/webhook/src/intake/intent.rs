@@ -48,11 +48,15 @@ pub(crate) fn parse_start_token(text: &str) -> Option<DeepLinkToken> {
 /// sends, so a key can never describe a body other than the one posted (XR-021 CONTRACTS R4-08).
 /// The same body replays its original Platform operation; a different body (the same file
 /// forwarded, another media type) is a separate operation over the same content.
+///
+/// `retry_of` names the failed or cancelled operation that this submission replaces. It salts the key,
+/// so Platform starts a new operation, and every repeat of the same attempt reaches that one.
 #[must_use]
 pub(crate) fn capture_submission(
     telegram_user_id: i64,
     source: platform_api::CaptureSource,
     origin: Option<serde_json::Value>,
+    retry_of: Option<uuid::Uuid>,
 ) -> platform_api::CaptureSubmission {
     let unkeyed = platform_api::CaptureSubmission {
         idempotency_key: String::new(),
@@ -60,27 +64,13 @@ pub(crate) fn capture_submission(
         origin,
     };
     platform_api::CaptureSubmission {
-        idempotency_key: derive_key(telegram_user_id, &unkeyed, None),
+        idempotency_key: derive_key(telegram_user_id, &unkeyed, retry_of),
         ..unkeyed
     }
 }
 
-/// The deterministic key for a deliberate retry of one FAILED operation: the submission's own key
-/// derivation, salted with that operation's identifier so Platform creates a fresh operation
-/// instead of replaying it. The unit tests in this module pin the derivation; the production
-/// consumer arrives with the callback-token item.
-#[cfg(test)]
-#[must_use]
-pub(crate) fn retry_key(
-    telegram_user_id: i64,
-    submission: &platform_api::CaptureSubmission,
-    failed_operation_id: uuid::Uuid,
-) -> String {
-    derive_key(telegram_user_id, submission, Some(failed_operation_id))
-}
-
 /// The one derivation: `capture.v2`, the sender, the route path and the serialised body, plus the
-/// failed operation for a retry. Only the request parts feed it, never the stored key.
+/// ended operation for a retry. Only the request parts feed it, never the stored key.
 fn derive_key(
     telegram_user_id: i64,
     submission: &platform_api::CaptureSubmission,
@@ -89,7 +79,7 @@ fn derive_key(
     let (path, body) = submission.request_parts();
     // A `serde_json::Value` always serialises: its object keys are strings.
     let body = serde_json::to_string(&body).unwrap_or_default();
-    let salt = retry_of.map_or_else(String::new, |failed| format!("|retry:{failed}"));
+    let salt = retry_of.map_or_else(String::new, |ended| format!("|retry:{ended}"));
     digest(&format!(
         "capture.v2|{telegram_user_id}|{path}|{body}{salt}"
     ))
@@ -148,9 +138,7 @@ pub(crate) fn parse(text: &str) -> Option<CaptureIntent> {
     reason = "assertions inside the in-crate test module"
 )]
 mod tests {
-    use super::{
-        CaptureIntent, MAX_URL_CHARS, capture_submission, parse, parse_start_token, retry_key,
-    };
+    use super::{CaptureIntent, MAX_URL_CHARS, capture_submission, parse, parse_start_token};
 
     #[test]
     fn start_command_parses_only_a_64_character_opaque_token() {
@@ -237,6 +225,7 @@ mod tests {
             sender,
             platform_api::CaptureSource::Url(url.to_owned()),
             origin,
+            None,
         )
     }
 
@@ -255,6 +244,7 @@ mod tests {
                 length_bytes,
             },
             origin,
+            None,
         )
     }
 
@@ -354,24 +344,13 @@ mod tests {
     }
 
     #[test]
-    fn retry_keys_salt_with_the_failed_operation() {
-        let submission = url_submission(900_700_601, "https://example.test/article", None);
-        let failed = uuid::Uuid::now_v7();
-        let retry = retry_key(900_700_601, &submission, failed);
-        assert_eq!(retry.len(), 64, "a retry key is a sha256 hex digest");
-        assert_ne!(
-            submission.idempotency_key, retry,
-            "a retry must not reuse the failed attempt's key"
-        );
-        assert_eq!(
-            retry,
-            retry_key(900_700_601, &submission, failed),
-            "the same failed operation derives one stable retry key"
-        );
-        assert_ne!(
-            retry,
-            retry_key(900_700_601, &submission, uuid::Uuid::now_v7()),
-            "a different failure salts differently"
-        );
+    fn a_new_attempt_salts_the_key_with_the_ended_operation() {
+        let link = || platform_api::CaptureSource::Url("https://example.test/article".to_owned());
+        let key =
+            |retry_of| capture_submission(900_700_601, link(), None, retry_of).idempotency_key;
+        let ended = uuid::Uuid::now_v7();
+        assert_ne!(key(None), key(Some(ended)));
+        assert_eq!(key(Some(ended)), key(Some(ended)), "one attempt, one key");
+        assert_ne!(key(Some(ended)), key(Some(uuid::Uuid::now_v7())));
     }
 }

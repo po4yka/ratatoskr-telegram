@@ -5,6 +5,8 @@
 //! the result of a finished capture and on the one stage that the fleet contract names, `analysis`.
 //! Every other stage is producer display text, so it is appended verbatim-but-escaped.
 
+use capture_result::escape_html;
+
 use crate::projection::event::{CaptureResult, OperationEvent, OperationStatus, SafeLine};
 
 /// The hard character cap on a rendered body. Telegram's message limit is 4096; the margin
@@ -99,22 +101,6 @@ fn append_lines(out: &mut String, lines: &[SafeLine]) {
         out.push_str(&overflow.to_string());
         out.push_str(" more");
     }
-}
-
-/// Escape the five characters Telegram's HTML parse mode treats specially.
-pub(super) fn escape_html(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for character in text.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            other => escaped.push(other),
-        }
-    }
-    escaped
 }
 
 /// Cut to at most `max_chars` characters. Working in `char`s can never split a grapheme the way

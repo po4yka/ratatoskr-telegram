@@ -252,17 +252,27 @@ impl Database {
         update_id: i64,
         state: UpdateState,
     ) -> Result<bool, PersistenceError> {
-        let result = sqlx::query(
-            "update telegram.updates
-             set state = $3, lease_expires_at = null, settled_at = now(), payload = null
-             where bot_id = $1 and update_id = $2 and state = 'processing'",
-        )
-        .bind(bot_id)
-        .bind(update_id)
-        .bind(state.as_str())
-        .execute(&self.pool)
-        .await
-        .map_err(PersistenceError::Query)?;
-        Ok(result.rows_affected() == 1)
+        settle_claimed(&self.pool, bot_id, update_id, state).await
     }
+}
+
+/// The one statement that ends a claim; `true` when this call did it.
+pub(crate) async fn settle_claimed(
+    executor: impl sqlx::PgExecutor<'_>,
+    bot_id: i64,
+    update_id: i64,
+    state: UpdateState,
+) -> Result<bool, PersistenceError> {
+    let result = sqlx::query(
+        "update telegram.updates
+         set state = $3, lease_expires_at = null, settled_at = now(), payload = null
+         where bot_id = $1 and update_id = $2 and state = 'processing'",
+    )
+    .bind(bot_id)
+    .bind(update_id)
+    .bind(state.as_str())
+    .execute(executor)
+    .await
+    .map_err(PersistenceError::Query)?;
+    Ok(result.rows_affected() == 1)
 }

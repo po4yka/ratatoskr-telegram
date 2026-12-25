@@ -7,6 +7,7 @@
 //! unknown or missing status is a parse error, never a guess, because guessing an unknown
 //! lifecycle state is how unfinished work gets reported as finished.
 
+pub use capture_result::CaptureResult;
 use serde::Deserialize;
 use thiserror::Error as ThisError;
 use uuid::Uuid;
@@ -61,24 +62,6 @@ pub struct OperationEvent {
     pub result: CaptureResult,
     /// This event only brings the result of an operation whose final message is already shown.
     pub late_result: bool,
-}
-
-/// What a finished capture left behind, as far as its message shows it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum CaptureResult {
-    /// Nothing beyond the status is known or worth saying.
-    #[default]
-    Unstated,
-    /// The text is saved and its analysis comes later.
-    AnalysisDeferred,
-    /// The text is saved and no analysis comes.
-    TextOnly,
-    /// A post is saved and no analysis comes. Whether its text is known is not said.
-    PostOnly,
-    /// The analysis exists, but it could not be read yet.
-    AnalysisUnread(Uuid),
-    /// The analysis to show.
-    Analysis(platform_api::Analysis),
 }
 
 /// The closed lifecycle vocabulary of the published contract. An unknown value refuses to parse.

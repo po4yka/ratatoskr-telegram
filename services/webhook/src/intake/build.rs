@@ -149,5 +149,6 @@ pub fn build_capture_context(
         bot_api,
         blobs,
         max_attachment_bytes,
-    ))
+    )
+    .with_web_base_url(platform.web_base_url.clone()))
 }

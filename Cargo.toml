@@ -8,6 +8,7 @@ members = [
     "crates/bot-api",
     "crates/platform-api",
     "crates/blob-store",
+    "crates/capture-result",
     "services/webhook",
     "services/dispatcher",
 ]
@@ -28,6 +29,7 @@ ratatoskr-telegram-persistence = { version = "0.1.0", path = "crates/persistence
 ratatoskr-telegram-bot-api     = { version = "0.1.0", path = "crates/bot-api" }
 ratatoskr-telegram-platform-api = { version = "0.1.0", path = "crates/platform-api" }
 ratatoskr-telegram-blob-store  = { version = "0.1.0", path = "crates/blob-store" }
+ratatoskr-telegram-capture-result = { version = "0.1.0", path = "crates/capture-result" }
 
 # ---- Ratatoskr fleet contracts ----
 # The published BlobRef wire types (`ratatoskr-identifiers`). Pinned by revision exactly like the
