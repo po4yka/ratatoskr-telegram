@@ -34,6 +34,11 @@ pub fn render(event: &OperationEvent) -> String {
         CaptureResult::TextOnly => {
             return "<b>The text is saved, without an analysis</b>".to_owned();
         }
+        CaptureResult::PostOnly => {
+            return "<b>The post is saved, without an analysis</b>\nIf its text is missing, open the \
+                    post in the browser and save it with the Ratatoskr extension."
+                .to_owned();
+        }
         CaptureResult::Unstated | CaptureResult::AnalysisUnread(_) | CaptureResult::Analysis(_) => {
         }
     }

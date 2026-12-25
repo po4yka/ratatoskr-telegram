@@ -73,6 +73,8 @@ pub enum CaptureResult {
     AnalysisDeferred,
     /// The text is saved and no analysis comes.
     TextOnly,
+    /// A post is saved and no analysis comes. Whether its text is known is not said.
+    PostOnly,
     /// The analysis exists, but it could not be read yet.
     AnalysisUnread(Uuid),
     /// The analysis to show.
