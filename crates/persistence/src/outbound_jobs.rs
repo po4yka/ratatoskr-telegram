@@ -146,6 +146,9 @@ pub struct MessagePayload {
     /// The message in the same chat that a sent message answers. An edit ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to_message_id: Option<i64>,
+    /// Show no preview of a link in the text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_link_preview: bool,
 }
 
 impl MessagePayload {
@@ -157,6 +160,7 @@ impl MessagePayload {
             parse_mode: None,
             reply_markup: None,
             reply_to_message_id: None,
+            no_link_preview: false,
         }
     }
 

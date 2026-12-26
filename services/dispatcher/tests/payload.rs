@@ -114,6 +114,7 @@ async fn structured_payloads_reach_the_sink_verbatim_and_hash_distinguishes_mark
         parse_mode: Some("HTML".to_owned()),
         reply_markup: Some(markup.clone()),
         reply_to_message_id: None,
+        no_link_preview: false,
     };
     enqueue(
         &db,

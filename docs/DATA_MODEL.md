@@ -16,7 +16,8 @@
   A `library_read` command row stores only the canonical user and analysis references needed for
   the action; it carries no title, snippet, document reference, or query and expires after 15 minutes.
 - `message_bindings`: operation and chat -> message, last rendered revision, last event time, terminal flag,
-  and the ended operation that this one replaced.
+  and the ended operation that this one replaced. The kind `question` waits for the answer to a question
+  to the library in the same way.
 - `outbound_jobs`: the durable send and edit queue with its lease, attempts and outcome.
 - `notification_preferences`, `notification_class_preferences`, `notification_decisions` and
   `notification_transport_failures`: policy, each admission decision, and refused deliveries.

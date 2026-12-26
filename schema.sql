@@ -150,11 +150,16 @@ comment on table telegram.updates is
 -- judged against what was accepted, not only what was delivered.
 -- `retry_of` names the failed or cancelled operation that a resend of the same input replaced, so
 -- the newest attempt is found without asking Platform for each one.
+-- A row of the kind `question` waits for the answer to a question to the library in the same way.
+-- Its `operation_id` is the id of the question, `created_at` is when it was asked, and the dispatcher
+-- reads Platform until the question is finished; no operation event reaches it.
 create table telegram.message_bindings (
     id                     uuid        not null primary key,
     bot_id                 bigint      not null,
     operation_id           uuid        not null,
     chat_id                bigint      not null,
+    kind                   text        not null default 'operation'
+                           check (kind in ('operation', 'question')),
     message_id             bigint,
     last_rendered_revision bigint      not null default 0,
     last_rendered_at       timestamptz,
@@ -173,6 +178,13 @@ comment on table telegram.message_bindings is
 
 create index message_bindings_retry_idx on telegram.message_bindings (retry_of, chat_id)
     where retry_of is not null;
+
+create index message_bindings_open_question_idx on telegram.message_bindings (created_at)
+    where kind = 'question' and not terminal;
+
+comment on column telegram.message_bindings.kind is
+    'operation, or question: then operation_id is the id of a question to the library, and the '
+    'message waits for its answer.';
 
 comment on column telegram.message_bindings.retry_of is
     'The ended operation that this one replaced, when the same input was sent again after a failure '

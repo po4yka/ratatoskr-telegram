@@ -228,6 +228,7 @@ async fn enqueue(
         parse_mode: Some("HTML".to_owned()),
         reply_markup: None,
         reply_to_message_id: None,
+        no_link_preview: false,
     };
     let content_hash = payload.canonical()?;
     database

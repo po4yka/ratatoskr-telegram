@@ -68,6 +68,7 @@ pub fn compose_summary(
         parse_mode: Some("HTML".to_owned()),
         reply_markup: web_base_url.map(|base| analysis_button(base, analysis.analysis_id)),
         reply_to_message_id: None,
+        no_link_preview: false,
     }
 }
 

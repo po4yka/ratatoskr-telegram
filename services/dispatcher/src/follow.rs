@@ -127,6 +127,7 @@ impl OperationFollower {
              from (
                  select distinct on (operation_id) operation_id, terminal
                  from telegram.message_bindings
+                 where kind = 'operation'
                  order by operation_id, chat_id
              ) as canonical_bindings
              where not terminal",

@@ -12,7 +12,8 @@ intent once; no URL, operation ID, or business payload is parsed from the comman
 Exact `/search <query>` (1–256 Unicode scalar values), `/unread`, and `/read <64-character-token>`
 forms are accepted only after the existing private-chat authorization gate. Invalid forms are
 answered locally and make no Platform library request. Exact `/login` sends a one-time code for the web
-client; see [`specs/web-sign-in.md`](specs/web-sign-in.md).
+client; see [`specs/web-sign-in.md`](specs/web-sign-in.md). `/ask <question>` (1–1000 Unicode scalar
+values) asks the library; see [`specs/library-questions.md`](specs/library-questions.md).
 
 ## Bot API outbound
 
@@ -22,7 +23,7 @@ Send/edit/delete/answer-callback/file operations through a dispatcher with per-c
 
 Identity assertion exchange (each successful network exchange also binds the sender's Platform user id to `telegram.identities.internal_user_id`); operation creation/status; article capture (`POST /v1/captures` for URLs, `POST /v1/captures/blobs` for stored PDF documents referenced by `BlobRef`; photos and other attachment types are refused locally with a static reply and never reach Platform; a capture that Platform refuses or cannot take gets a static "could not save" or "temporarily unavailable" reply); sign-in codes for the
 web client (`POST /v1/sessions/browser/codes`); typed library
-`GET /v1/library/search`, the analysis of a finished capture (`GET /v1/library/items/{analysis_id}`) and idempotent `PUT /v1/library/items/{analysis_id}/read-state`; and typed
+`GET /v1/library/search`, the analysis of a finished capture (`GET /v1/library/items/{analysis_id}`) and idempotent `PUT /v1/library/items/{analysis_id}/read-state`; questions to the library (`POST /v1/library/questions` with an `Idempotency-Key`, only while `library.ask` is advertised, and `GET /v1/library/questions/{question_id}`); and typed
 GitHub repository preview/action calls through Platform's authenticated `/v1/gh/repositories`
 gateway. Telegram checks `library.search` before querying and independently checks
 `library.read_state` before issuing or consuming read actions. It renders only the five minimized
