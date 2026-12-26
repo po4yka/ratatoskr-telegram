@@ -16,6 +16,8 @@ use sqlx::Row as _;
 use telegram_persistence::{IdentityProfile, test_support::TestDatabase};
 use tower::ServiceExt as _;
 
+#[path = "support/hashes.rs"]
+mod hashes;
 #[path = "support/worker.rs"]
 mod worker_support;
 use worker_support::never_stopped;
@@ -421,6 +423,7 @@ async fn repository_preview_confirmation_gate_and_partial_result_are_truthful() 
         preview_body,
         "<b>GitHub repository</b>\nowner/repository\nA &lt;tool&gt;\nStars: 42\nLanguage: Rust"
     );
+    hashes::assert_content_hashes(fixture.database.pool()).await;
 
     let flow_id: uuid::Uuid = sqlx::query_scalar("select id from telegram.dialog_states")
         .fetch_one(fixture.database.pool())

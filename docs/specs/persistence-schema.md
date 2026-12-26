@@ -70,6 +70,7 @@ database itself enforces. `schema.sql` is the definition; this page says what mu
 - No GitHub token, Platform session, raw provider response, raw callback payload, private message body or
   free-form policy is stored.
 - The cleanup never leaves the `telegram` schema and never removes operations, bindings, updates or jobs.
+  It empties the content of finished jobs ([Outbound delivery](outbound-delivery.md)).
 
 ## Notifications
 

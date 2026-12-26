@@ -3,7 +3,6 @@
 //! It is a row of `telegram.message_bindings` of the kind `question`, whose `operation_id` holds the
 //! id of the question: the outbound queue keeps the message that the answer replaces there.
 
-use sha2::{Digest as _, Sha256};
 use sqlx::types::Uuid;
 
 use crate::outbound_jobs::{MessagePayload, NewOutboundJob, OutboundJobKind};
@@ -168,7 +167,7 @@ fn job(
         bot_id: question.bot_id,
         chat_id: question.chat_id,
         kind,
-        content_hash: hex::encode(Sha256::digest(payload.canonical()?)),
+        content_hash: payload.content_hash()?,
         payload,
         operation_id: Some(question.question_id),
         revision: None,

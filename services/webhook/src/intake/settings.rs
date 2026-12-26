@@ -230,7 +230,7 @@ async fn enqueue(
         reply_to_message_id: None,
         no_link_preview: false,
     };
-    let content_hash = payload.canonical()?;
+    let content_hash = payload.content_hash()?;
     database
         .enqueue_outbound_job(
             &telegram_persistence::outbound_jobs::NewOutboundJob {

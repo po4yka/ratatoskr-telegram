@@ -2,15 +2,25 @@
 -- deliberate send attempt is inserted only while the exact expected state still holds.
 begin;
 
-select id as locked_job_id
-  from telegram.outbound_jobs
- where id = :'job_id'::uuid
-   and state = :'expected_state'
-   and kind = 'send_message'
- for update
+-- `\gset` needs a row also when no job matches.
+with locked as materialized (
+    select payload
+      from telegram.outbound_jobs
+     where id = :'job_id'::uuid
+       and state = :'expected_state'
+       and kind = 'send_message'
+     for update
+)
+select exists (select from locked) as job_matches,
+       exists (select from locked where payload = '{}'::jsonb) as content_removed
 \gset
 
-\if :{?locked_job_id}
+\if :job_matches
+\if :content_removed
+do $$ begin
+    raise exception 'unknown send recovery refused: its content was removed 7 days after the attempt';
+end $$;
+\endif
 with entropy as (
     select lpad(to_hex(floor(extract(epoch from clock_timestamp()) * 1000)::bigint), 12, '0')
                || '7' || substr(md5(random()::text || clock_timestamp()::text), 1, 3)
@@ -54,8 +64,9 @@ returning id, recovery_of, notification_id
 select inserted.id as recovery_job_id, inserted.recovery_of
   from inserted left join retargeted on retargeted.outbound_job_id = inserted.id;
 \else
-\echo 'unknown send recovery refused: job/state/kind no longer matches' >&2
-\quit 3
+do $$ begin
+    raise exception 'unknown send recovery refused: job/state/kind no longer matches';
+end $$;
 \endif
 
 commit;

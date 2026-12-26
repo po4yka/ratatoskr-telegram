@@ -181,7 +181,7 @@ fn message(
     payload: MessagePayload,
 ) -> Result<NewOutboundJob, SubmitClass> {
     let content_hash = payload
-        .canonical()
+        .content_hash()
         .map_err(|_| SubmitClass::AcceptedProjectionPending)?;
     Ok(NewOutboundJob {
         bot_id: request.bot_id,

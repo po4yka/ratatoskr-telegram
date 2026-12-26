@@ -68,6 +68,8 @@ How an operator rotates the Telegram credentials and recovers stuck work with
 - `recover-unknown-send` creates a new job that names the original in `recovery_of`. It checks the
   quarantine state again, and it warns that Telegram may already have delivered the first message. The
   original row stays as evidence.
+- 7 days after the attempt the content of the message is gone
+  ([Outbound delivery](outbound-delivery.md)), and the command refuses the job.
 
 ## Shutdown of the dispatcher
 

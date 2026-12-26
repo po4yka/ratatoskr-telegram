@@ -5,7 +5,6 @@
 //! one transaction. What remains here is dispatcher policy: rendering the body and hashing it so
 //! identical re-renders are detectable downstream.
 
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use telegram_persistence::Database;
@@ -112,7 +111,7 @@ impl ProjectionConsumer {
             }
         };
         let payload_json = payload.canonical()?;
-        let content_hash = sha256_hex(&payload_json);
+        let content_hash = payload.content_hash()?;
         let now = self.clock.now_secs();
 
         let outcome = self
@@ -162,16 +161,4 @@ impl AcceptOutcome {
             Self::Unbound => "unbound",
         }
     }
-}
-
-/// Lowercase hex sha256 of `text` — the job's identical-render no-op key.
-fn sha256_hex(text: &str) -> String {
-    use sha2::Digest as _;
-
-    let digest = sha2::Sha256::digest(text.as_bytes());
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
 }

@@ -177,7 +177,7 @@ async fn take(asking: &Asking<'_>, context: &CaptureContext) -> Result<LibraryQu
 /// Settle the update and queue the reply, together.
 async fn refuse(database: &Database, asking: &Asking<'_>, refusal: Refusal) -> ProcessingOutcome {
     let payload = reply_to(asking, refusal.reply());
-    let answered = match payload.canonical() {
+    let answered = match payload.content_hash() {
         Ok(content_hash) => {
             let reply = NewOutboundJob {
                 bot_id: asking.bot_id,

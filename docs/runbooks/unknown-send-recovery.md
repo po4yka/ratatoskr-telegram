@@ -8,6 +8,9 @@ $ deploy/bin/telegram-ops inspect-dead --kind outbound --limit 25 --dry-run
 $ sudo --preserve-env=RATATOSKR_TELEGRAM_DATABASE_URL deploy/bin/telegram-ops inspect-dead --kind outbound --limit 25
 ```
 
+The content of the job is removed 7 days after the attempt. A recovery after that is refused, because
+there is nothing left to send.
+
 If the user-visible cost of a missing message outweighs the duplicate risk, preview an explicit
 new attempt. The original job remains quarantined as audit evidence:
 
