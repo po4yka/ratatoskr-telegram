@@ -261,7 +261,7 @@ fn message_job(
         reply_to_message_id: None,
         no_link_preview: false,
     };
-    let content_hash = payload.canonical()?;
+    let content_hash = payload.content_hash()?;
     Ok(telegram_persistence::outbound_jobs::NewOutboundJob {
         bot_id,
         chat_id,

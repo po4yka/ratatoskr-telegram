@@ -13,6 +13,7 @@
 //! SQL boundary with `to_timestamp`, so eligibility, leases, and backoff stay deterministic under
 //! an injected clock; no query reads the database clock.
 
+use sha2::{Digest as _, Sha256};
 use sqlx::types::Uuid;
 use sqlx::{Postgres, Transaction};
 
@@ -180,6 +181,15 @@ impl MessagePayload {
         })
     }
 
+    /// The lowercase hex SHA-256 of [`Self::canonical`], for [`NewOutboundJob::content_hash`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::canonical`].
+    pub fn content_hash(&self) -> Result<String, PersistenceError> {
+        Ok(hex::encode(Sha256::digest(self.canonical()?)))
+    }
+
     fn from_stored(raw: &str) -> Result<Self, PersistenceError> {
         serde_json::from_str(raw).map_err(|error| {
             PersistenceError::Query(sqlx::Error::ColumnDecode {
@@ -190,8 +200,8 @@ impl MessagePayload {
     }
 }
 
-/// A job to enqueue. The caller renders the payload and computes `content_hash` over the
-/// canonical payload serialization — persistence stores what it is given and hashes nothing
+/// A job to enqueue. The caller renders the payload and takes `content_hash` from
+/// [`MessagePayload::content_hash`] — persistence stores what it is given and hashes nothing
 /// itself, so the hash always matches the exact bytes the sender will put on the wire.
 #[derive(Debug, Clone)]
 pub struct NewOutboundJob {

@@ -16,6 +16,9 @@ use telegram_persistence::test_support::TestDatabase;
 use telegram_persistence::{IdentityProfile, QuietPolicy};
 use tower::ServiceExt as _;
 
+#[path = "support/hashes.rs"]
+mod hashes;
+
 const BOT_ID: i64 = 700_100_200;
 const OWNER: i64 = 900_700_601;
 const SECRET: &str = "webhook-secret-0123456789abcdef";
@@ -170,6 +173,7 @@ async fn settings_commands_inspect_and_update_notification_policy() {
     .map(|row| row.get("payload"))
     .collect();
     assert_eq!(payloads.len(), 7);
+    hashes::assert_content_hashes(database.pool()).await;
     assert!(payloads.iter().all(|payload| {
         payload["text"]
             .as_str()

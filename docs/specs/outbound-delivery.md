@@ -25,6 +25,11 @@ with bounded retries and an honest state when the result is unknown.
 | `outcome_unknown` | Telegram may have applied a send |
 | `planned`, `cancelled` | Reserved; no code sets them today |
 
+- 7 days after its last change, a job that is `sent`, `superseded`, `failed_permanent`,
+  `outcome_unknown` or `cancelled` loses its content: the cleanup of the webhook, once a minute and at
+  most 100 jobs at a time, sets the payload to `{}`. The row stays with its ids, state and content hash,
+  because a notification decision and a recovery can reference it. No claim takes such a job.
+
 ## Order and priority
 
 - At most one job per chat is in flight while its lease holds. Claims are serialized in the database, so
@@ -93,7 +98,7 @@ with bounded retries and an honest state when the result is unknown.
   existing job joins the normal order. Repeated wake-ups create no second job.
 
 Tests: `crates/persistence/tests/outbound.rs`, `crates/persistence/tests/outbound_claim_order.rs`,
-`crates/persistence/tests/outbound_recovery.rs`,
+`crates/persistence/tests/outbound_recovery.rs`, `crates/persistence/tests/outbound_cleanup.rs`,
 `crates/persistence/tests/notification_outbound.rs`, `services/dispatcher/tests/delivery.rs`,
 `services/dispatcher/tests/delivery_retry_order.rs`,
 `services/dispatcher/tests/delivery_unknown.rs`, `services/dispatcher/tests/payload.rs`.

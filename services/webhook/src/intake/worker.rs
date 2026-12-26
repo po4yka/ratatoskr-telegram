@@ -39,6 +39,8 @@ use attachment::{MessageAttachment, handle_attachment, message_attachment};
 const INTERACTION_CLEANUP_BATCH: u32 = 100;
 const INTERACTION_CLEANUP_INTERVAL: Duration = Duration::from_mins(1);
 const TERMINAL_DIALOGUE_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
+/// How long the content of a finished message stays in the queue.
+const FINISHED_MESSAGE_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
 
 /// Everything the capture arm needs, built once at startup and shared across claims.
 #[derive(Clone)]
@@ -207,6 +209,26 @@ async fn run_interaction_cleanup(database: &Database) {
             error = %error,
             class = "interaction_cleanup_failed",
             "interaction cleanup pass failed",
+        ),
+    }
+    match database
+        .empty_finished_messages(
+            now.saturating_sub(FINISHED_MESSAGE_RETENTION_SECS),
+            INTERACTION_CLEANUP_BATCH,
+        )
+        .await
+    {
+        Ok(emptied) => {
+            metrics::counter!(
+                TELEGRAM_INTERACTION_CLEANUP_ROWS_TOTAL,
+                "kind" => "messages_emptied",
+            )
+            .increment(emptied);
+        }
+        Err(error) => tracing::error!(
+            error = %error,
+            class = "message_cleanup_failed",
+            "message cleanup pass failed",
         ),
     }
 }
@@ -572,7 +594,7 @@ pub(super) async fn enqueue_text(
         reply_to_message_id: None,
         no_link_preview: false,
     };
-    let Ok(content_hash) = payload.canonical() else {
+    let Ok(content_hash) = payload.content_hash() else {
         return UpdateState::Failed;
     };
     let result = database

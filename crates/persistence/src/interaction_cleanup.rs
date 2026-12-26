@@ -1,4 +1,4 @@
-//! Bounded expiry and retention cleanup for Telegram interaction authority.
+//! Bounded expiry and retention cleanup for Telegram interaction authority and message content.
 
 use crate::{Database, PersistenceError};
 
@@ -131,5 +131,43 @@ impl Database {
             .await
             .map_err(PersistenceError::Query)?;
         Ok(counts)
+    }
+
+    /// Empty the payload of at most `batch_size` finished messages whose last change is before
+    /// `changed_before`, oldest first, and say how many it were. The row stays: a notification
+    /// decision and a recovery job reference it. No claim takes a finished job, so an empty one is
+    /// never sent.
+    ///
+    /// # Errors
+    ///
+    /// [`PersistenceError::Query`] if storage refuses the cleanup.
+    pub async fn empty_finished_messages(
+        &self,
+        changed_before: i64,
+        batch_size: u32,
+    ) -> Result<u64, PersistenceError> {
+        // `updated_at` stays, because it says when the message ended.
+        sqlx::query(
+            "with candidates as (
+                 select id from telegram.outbound_jobs
+                 where state in ('sent', 'superseded', 'failed_permanent', 'outcome_unknown',
+                                 'cancelled')
+                   and payload <> '{}'::jsonb
+                   and updated_at < to_timestamp($1)
+                 order by updated_at
+                 for update skip locked
+                 limit $2
+             )
+             update telegram.outbound_jobs as job
+             set payload = '{}'::jsonb
+             from candidates
+             where job.id = candidates.id",
+        )
+        .bind(changed_before)
+        .bind(i64::from(batch_size))
+        .execute(self.pool())
+        .await
+        .map(|done| done.rows_affected())
+        .map_err(PersistenceError::Query)
     }
 }

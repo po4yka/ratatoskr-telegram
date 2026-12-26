@@ -76,11 +76,11 @@ Platform has the routes: `docs/specs/library-questions.md` in `ratatoskr-platfor
 
 - The question is in the payload of its row in `telegram.updates` until the update settles, and nowhere else
   in this schema.
-- The rendered answer is in `telegram.outbound_jobs`, as every message is. No code deletes rows of that table,
-  so the answer stays as long as the database does. The same holds for the id of the question in
-  `telegram.message_bindings`.
-- When the question or a source is deleted later, neither that row nor the message in the chat changes. The
-  person deletes the message in Telegram.
+- The rendered answer is in `telegram.outbound_jobs`, as every message is, and 7 days after it was sent only
+  its hash stays ([Outbound delivery](outbound-delivery.md)). The id of the question stays there and in
+  `telegram.message_bindings` as long as the database does.
+- When the question or a source is deleted earlier, the answer still stays for those 7 days. The message in
+  the chat never changes; the person deletes it in Telegram.
 
 ## Telemetry
 

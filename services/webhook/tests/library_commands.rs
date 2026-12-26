@@ -26,6 +26,8 @@ use telegram_persistence::IdentityProfile;
 use telegram_persistence::test_support::TestDatabase;
 use tower::ServiceExt as _;
 
+#[path = "support/hashes.rs"]
+mod hashes;
 #[path = "support/worker.rs"]
 mod worker_support;
 use worker_support::never_stopped;
@@ -423,6 +425,7 @@ async fn invalid_library_forms_and_absent_capabilities_never_query_platform() {
     assert_eq!(replies.len(), 5);
     assert!(replies[..4].iter().all(|reply| reply.starts_with("Usage:")));
     assert_eq!(replies[4], "Library search is temporarily unavailable.");
+    hashes::assert_content_hashes(fixture.database.pool()).await;
 }
 
 /// Rendering is one bounded HTML message and unread mutations are reachable only through scoped tokens.

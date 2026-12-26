@@ -1,6 +1,5 @@
 //! Transactional notification preference decisions and outbound admission.
 
-use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::outbound_jobs::MessagePayload;
@@ -330,8 +329,8 @@ async fn insert_notification_job(
         .map_err(PersistenceError::Query)?
         .flatten();
     }
+    let content_hash = payload.content_hash()?;
     let payload = payload.canonical()?;
-    let content_hash = hex::encode(Sha256::digest(payload.as_bytes()));
     let id = Uuid::now_v7();
     sqlx::query(
         "insert into telegram.outbound_jobs
