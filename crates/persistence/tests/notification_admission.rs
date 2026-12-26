@@ -59,6 +59,7 @@ fn notification(internal_user: uuid::Uuid, class: &str, now: i64) -> NewNotifica
         },
         operation_id: None,
         correlation_id: Some("operation:018f0000-0000-7000-8000-000000000302".to_owned()),
+        suppressed: false,
         occurred_at: now,
     }
 }

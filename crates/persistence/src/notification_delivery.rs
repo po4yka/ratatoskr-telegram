@@ -31,6 +31,8 @@ pub struct NewNotificationDelivery {
     pub operation_id: Option<Uuid>,
     /// Opaque correlation reference.
     pub correlation_id: Option<String>,
+    /// Record the decision and send nothing, whatever the preferences say.
+    pub suppressed: bool,
     /// Producer event instant in Unix seconds, used only for queue aging.
     pub occurred_at: i64,
 }
@@ -38,7 +40,7 @@ pub struct NewNotificationDelivery {
 /// One per-chat preference result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotificationDecisionOutcome {
-    /// Preference disabled delivery.
+    /// A preference or the kind of the notification disabled delivery.
     Suppressed,
     /// Quiet hours created one future-due job.
     Deferred,
@@ -192,7 +194,7 @@ impl Database {
         let mut inserted_any = false;
         for candidate in candidates {
             let release_at = release_time(&candidate, notification, now)?;
-            let outcome = if !candidate.2 || !candidate.7 {
+            let outcome = if notification.suppressed || !candidate.2 || !candidate.7 {
                 NotificationDecisionOutcome::Suppressed
             } else if release_at.is_some() {
                 NotificationDecisionOutcome::Deferred
@@ -275,7 +277,11 @@ fn release_time(
     notification: &NewNotificationDelivery,
     now: i64,
 ) -> Result<Option<i64>, PersistenceError> {
-    if !candidate.2 || !candidate.7 || (notification.priority_high && candidate.6) {
+    if notification.suppressed
+        || !candidate.2
+        || !candidate.7
+        || (notification.priority_high && candidate.6)
+    {
         return Ok(None);
     }
     let window = match (candidate.3.as_str(), candidate.4, candidate.5) {

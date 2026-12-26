@@ -7,6 +7,7 @@ use async_nats::jetstream;
 use capture_result::{analysis_button, compose_summary};
 use futures_util::StreamExt as _;
 use metrics::{counter, gauge};
+use platform_api::OperationSnapshotView;
 use ratatoskr_event_envelope::EventEnvelope;
 use ratatoskr_notification_contracts::{
     NotificationClass, NotificationPriority, NotificationRaised,
@@ -33,10 +34,10 @@ const PULL_EXPIRY: Duration = Duration::from_secs(30);
 /// connection shows in the readiness after 10 seconds.
 const PULL_HEARTBEAT: Duration = Duration::from_secs(5);
 
-/// How long a notification waits when its analysis cannot be read.
+/// How long a notification waits when its operation or its analysis cannot be read.
 const ANALYSIS_RETRY_PAUSE: Duration = Duration::from_secs(30);
 
-/// How many deliveries wait for the analysis before the notification goes out without it.
+/// How many deliveries wait for those reads before the notification goes out without them.
 const MAX_ANALYSIS_ATTEMPTS: i64 = 5;
 /// The most that one read may take, because the notifications behind it wait.
 const ANALYSIS_READ_TIMEOUT: Duration = Duration::from_secs(20);
@@ -473,8 +474,8 @@ pub async fn process_delivery(
         )
         .await;
     }
-    let payload = match announce(database, reader, &notification, delivery.attempt).await {
-        Ok(payload) => payload,
+    let announced = match announce(database, reader, &notification, delivery.attempt).await {
+        Ok(announced) => announced,
         Err(disposition) => {
             record_outcome("retry", metric_class);
             return disposition;
@@ -492,11 +493,9 @@ pub async fn process_delivery(
         class: notification.class.as_str().to_owned(),
         priority_high: matches!(notification.priority_hint, Some(NotificationPriority::High)),
         quiet_hint_seconds,
-        payload,
-        operation_id: notification
-            .operation_ref
-            .as_ref()
-            .and_then(|reference| reference.to_wire().strip_prefix("operation:")?.parse().ok()),
+        suppressed: announced.is_none(),
+        payload: announced.unwrap_or_else(|| render_notification(&notification)),
+        operation_id: operation_id(&notification),
         correlation_id: Some(envelope.correlation_id.to_wire()),
         occurred_at: envelope.occurred_at.as_jiff().as_second(),
     };
@@ -542,14 +541,80 @@ fn settle(
     }
 }
 
+fn operation_id(notification: &NotificationRaised) -> Option<uuid::Uuid> {
+    let reference = notification.operation_ref.as_ref()?.to_wire();
+    reference.strip_prefix("operation:")?.parse().ok()
+}
+
+/// Whether a ready analysis belongs to an entry of a feed: the daily summary names those, so none gets
+/// a message of its own. `Err` asks for a later delivery. When Platform cannot say it to the end, the
+/// answer is no, because one message too many is better than one that is lost.
+async fn belongs_to_feed(
+    database: &Database,
+    reader: Option<&AnalysisReader>,
+    notification: &NotificationRaised,
+    attempt: i64,
+) -> Result<bool, TransportDisposition> {
+    let operation_id = operation_id(notification)
+        .filter(|_| notification.class == NotificationClass::AnalysisReady);
+    let (Some(reader), Some(operation_id)) = (reader, operation_id) else {
+        return Ok(false);
+    };
+    let Some(subject) = subject_of(database, notification).await? else {
+        return Ok(false);
+    };
+    let read = reader.sessions.operation(&subject, operation_id);
+    match bounded(read).await {
+        Ok(operation) => Ok(operation.origin.as_deref() == Some(OperationSnapshotView::FEED)),
+        Err(platform_api::PlatformError::NotFound) => Ok(false),
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                attempt,
+                class = "announced_operation_unavailable",
+                "the operation of a notification could not be read"
+            );
+            if attempt < MAX_ANALYSIS_ATTEMPTS {
+                return Err(TransportDisposition::Later);
+            }
+            Ok(false)
+        }
+    }
+}
+
+/// Whom Platform knows the recipient as. Without anybody the admission records that nobody gets it.
+async fn subject_of(
+    database: &Database,
+    notification: &NotificationRaised,
+) -> Result<Option<String>, TransportDisposition> {
+    let recipient = notification.recipient.user_id().0;
+    match database.telegram_user_of(recipient).await {
+        Ok(subject) => Ok(subject.map(|subject| subject.to_string())),
+        Err(_) => Err(TransportDisposition::Nak),
+    }
+}
+
+/// One read of Platform with its time limit.
+async fn bounded<T>(
+    read: impl Future<Output = Result<T, platform_api::PlatformError>>,
+) -> Result<T, platform_api::PlatformError> {
+    tokio::time::timeout(ANALYSIS_READ_TIMEOUT, read)
+        .await
+        .unwrap_or(Err(platform_api::PlatformError::Timeout))
+}
+
 /// What the message says: the analysis itself when the notification announces one that its recipient
-/// can read, and the text of the notification otherwise. `Err` asks for a later delivery.
+/// can read, and the text of the notification otherwise. `None` is an entry of a feed, which gets no
+/// message. `Err` asks for a later delivery.
 async fn announce(
     database: &Database,
     reader: Option<&AnalysisReader>,
     notification: &NotificationRaised,
     attempt: i64,
-) -> Result<MessagePayload, TransportDisposition> {
+) -> Result<Option<MessagePayload>, TransportDisposition> {
+    if belongs_to_feed(database, reader, notification, attempt).await? {
+        return Ok(None);
+    }
     let mut plain = render_notification(notification);
     let analysis_id = notification
         .analysis_ref
@@ -557,23 +622,16 @@ async fn announce(
         .filter(|_| notification.class == NotificationClass::AnalysisReady)
         .and_then(|reference| capture_result::analysis_id(&reference.to_wire()));
     let (Some(reader), Some(analysis_id)) = (reader, analysis_id) else {
-        return Ok(plain);
+        return Ok(Some(plain));
     };
-    let recipient = notification.recipient.user_id().0;
-    let subject = match database.telegram_user_of(recipient).await {
-        Ok(Some(subject)) => subject.to_string(),
-        // Nobody to read it as, and the admission records that nobody gets it either.
-        Ok(None) => return Ok(plain),
-        Err(_) => return Err(TransportDisposition::Nak),
+    let Some(subject) = subject_of(database, notification).await? else {
+        return Ok(Some(plain));
     };
     let web = reader.web_base_url.as_ref();
     let read = reader.sessions.analysis(&subject, analysis_id);
-    match tokio::time::timeout(ANALYSIS_READ_TIMEOUT, read)
-        .await
-        .unwrap_or(Err(platform_api::PlatformError::Timeout))
-    {
-        Ok(analysis) => Ok(compose_summary(&analysis, None, web)),
-        Err(platform_api::PlatformError::NotFound) => Ok(plain),
+    match bounded(read).await {
+        Ok(analysis) => Ok(Some(compose_summary(&analysis, None, web))),
+        Err(platform_api::PlatformError::NotFound) => Ok(Some(plain)),
         Err(error) => {
             tracing::warn!(
                 error = %error,
@@ -585,7 +643,7 @@ async fn announce(
                 return Err(TransportDisposition::Later);
             }
             plain.reply_markup = web.map(|web| analysis_button(web, analysis_id));
-            Ok(plain)
+            Ok(Some(plain))
         }
     }
 }

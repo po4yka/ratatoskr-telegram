@@ -361,6 +361,7 @@ impl Client {
         let parsed: SnapshotWire = serde_json::from_slice(&body).map_err(PlatformError::Json)?;
         Ok(OperationSnapshotView {
             status: OperationStatus::parse(&parsed.status)?,
+            origin: parsed.origin,
             stage: parsed.stage,
             progress_percent: parsed.progress_percent,
             message: parsed.message,
@@ -566,6 +567,8 @@ pub struct SafeLine {
 pub struct OperationSnapshotView {
     /// The closed lifecycle status reached.
     pub status: OperationStatus,
+    /// Where it came from, such as [`OperationSnapshotView::FEED`]; absent for most operations.
+    pub origin: Option<String>,
     /// Producer display text for the phase, when given. Untrusted upstream.
     pub stage: Option<String>,
     /// Whole-percent estimate, when given.
@@ -578,6 +581,11 @@ pub struct OperationSnapshotView {
     pub warnings: Vec<SafeLine>,
     /// What the operation produced so far.
     pub results: Vec<OperationResult>,
+}
+
+impl OperationSnapshotView {
+    /// The origin of an operation that Platform started for a new entry of a feed.
+    pub const FEED: &str = "feed";
 }
 
 /// One typed pointer to something an operation produced.
@@ -746,6 +754,8 @@ struct ErrorCodeWire {
 #[derive(Deserialize)]
 struct SnapshotWire {
     status: String,
+    #[serde(default)]
+    origin: Option<String>,
     #[serde(default)]
     stage: Option<String>,
     #[serde(default)]

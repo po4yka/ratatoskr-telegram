@@ -29,7 +29,12 @@ const USER: &str = "018f0000-0000-7000-8000-000000000005";
 const OPERATION: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0302);
 const ANALYSIS: &str = "018f0000-0000-7000-8000-000000000401";
 
-async fn reader(status: StatusCode) -> AnalysisReader {
+/// The fake Platform does not know the operation.
+async fn reader(analysis: StatusCode) -> AnalysisReader {
+    reader_with(analysis, StatusCode::NOT_FOUND, json!({})).await
+}
+
+async fn reader_with(status: StatusCode, known: StatusCode, operation: Value) -> AnalysisReader {
     let app = Router::new()
         .route(
             "/v1/sessions/telegram",
@@ -40,6 +45,10 @@ async fn reader(status: StatusCode) -> AnalysisReader {
                                 "expires_at": "2100-01-01T00:00:00Z"})),
                 )
             }),
+        )
+        .route(
+            &format!("/v1/operations/{OPERATION}"),
+            get(move || async move { (known, Json(operation)) }),
         )
         .route(
             &format!("/v1/library/items/{ANALYSIS}"),
@@ -203,6 +212,110 @@ async fn an_unknown_analysis_sends_the_notification_alone() {
     assert_eq!(disposition, TransportDisposition::Ack);
     let sent = queued(&test).await;
     assert_eq!(sent[0]["text"], json!("<b>Analysis ready</b>"));
+    assert_eq!(button(&sent[0]), None);
+}
+
+fn operation(origin: &Value) -> Value {
+    json!({"operation_id": OPERATION, "status": "succeeded", "origin": origin})
+}
+
+/// The daily summary names the new entries of the feeds, so no entry gets a message of its own.
+#[tokio::test]
+async fn an_entry_of_a_feed_is_suppressed_like_a_disabled_class() {
+    let test = person(false).await;
+    let feed = operation(&json!("feed"));
+    let reader = reader_with(StatusCode::OK, StatusCode::OK, feed).await;
+
+    assert_eq!(deliver(&test, &reader, 1).await, TransportDisposition::Ack);
+
+    assert_eq!(queued(&test).await, [] as [Value; 0]);
+    let decisions: Vec<(String, String, bool)> = sqlx::query_as(
+        "select class, outcome, release_at is null and outbound_job_id is null
+         from telegram.notification_decisions",
+    )
+    .fetch_all(test.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        decisions,
+        [("analysis_ready".to_owned(), "suppressed".to_owned(), true)]
+    );
+}
+
+/// `origin` is null for what a person sent, and a word that this build does not know is no feed.
+#[tokio::test]
+async fn an_operation_of_another_origin_is_announced() {
+    for origin in [Value::Null, json!("a_later_origin")] {
+        let test = person(true).await;
+        let reader = reader_with(StatusCode::OK, StatusCode::OK, operation(&origin)).await;
+
+        assert_eq!(deliver(&test, &reader, 1).await, TransportDisposition::Ack);
+
+        assert_eq!(queued(&test).await.len(), 1);
+    }
+}
+
+/// One message too many is better than one that is lost.
+#[tokio::test]
+async fn an_unreadable_operation_is_tried_again_and_then_announced() {
+    let test = person(true).await;
+    let reader = reader_with(StatusCode::OK, StatusCode::BAD_GATEWAY, json!({})).await;
+
+    for attempt in 1..5 {
+        assert_eq!(
+            deliver(&test, &reader, attempt).await,
+            TransportDisposition::Later
+        );
+        assert_eq!(queued(&test).await, [] as [Value; 0]);
+    }
+    assert_eq!(deliver(&test, &reader, 5).await, TransportDisposition::Ack);
+
+    let sent = queued(&test).await;
+    assert!(sent[0]["text"].as_str().unwrap().contains("Dogs bark"));
+}
+
+/// Platform announces the daily summary of the feeds. Its address is the page of the feeds, so it is
+/// part of the text.
+#[tokio::test]
+async fn the_daily_summary_of_the_feeds_shows_its_text_and_link_as_they_are() {
+    let test = person(true).await;
+    let read = "Read them in Ratatoskr: https://ratatoskr.example/feeds";
+    let mut raised: Value = serde_json::from_slice(&raised()).unwrap();
+    raised["producer"] = json!("ratatoskr-platform");
+    raised["correlation_id"] = json!("event:018f0000-0000-7000-8000-000000000603");
+    let notification = raised["payload"].as_object_mut().unwrap();
+    notification.remove("operation_ref");
+    notification.remove("analysis_ref");
+    notification.insert("class".into(), json!("watch_triggered"));
+    notification.insert("title".into(), json!("New entries in your feeds"));
+    notification.insert(
+        "message".into(),
+        json!(format!(
+            "4 new entries came from 2 feeds: <b>*Two*</b> & co (3), One (1). {read}"
+        )),
+    );
+    // A read of an operation or an analysis would be tried again instead of sent.
+    let down = StatusCode::SERVICE_UNAVAILABLE;
+    let reader = reader_with(down, down, json!({})).await;
+    let delivery = Delivery {
+        stream_sequence: Some(1),
+        attempt: 1,
+    };
+
+    let bytes = raised.to_string().into_bytes();
+    let disposition =
+        process_delivery(&test.database, BOT, Some(&reader), delivery, &bytes, T0).await;
+
+    assert_eq!(disposition, TransportDisposition::Ack);
+    let sent = queued(&test).await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0]["text"],
+        json!(format!(
+            "<b>New entries in your feeds</b>\n4 new entries came from 2 feeds: \
+             &lt;b&gt;*Two*&lt;/b&gt; &amp; co (3), One (1). {read}"
+        ))
+    );
     assert_eq!(button(&sent[0]), None);
 }
 
