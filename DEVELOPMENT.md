@@ -78,6 +78,8 @@ Item 11 adds exact `/search <query>`, `/unread`, and `/read <opaque-token>` comm
 authenticated library API. Search and unread are capped at five escaped results; read authority is
 single-use, owner-scoped, and expires after 15 minutes. The worker reports a read only after the
 authoritative resource answers `read`, and directs uncertain timeout outcomes back to `/unread`.
+`/ask <question>` hands a question to Platform; the dispatcher follows it and shows the answer
+([`docs/specs/library-questions.md`](docs/specs/library-questions.md)).
 
 The database is REQUIRED for both roles since item 4: intake writes update deduplication through
 the pool, and the dispatcher delivers every send and edit through its durable outbound queue there,

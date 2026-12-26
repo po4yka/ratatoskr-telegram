@@ -9,6 +9,7 @@ the data; the bot stores none of it.
 |---|---|
 | `/help` | Lists the commands |
 | `/search <query>` | 1 to 256 characters (Unicode scalar values) after trimming |
+| `/ask <question>` | 1 to 1000 characters after trimming; see [Library questions](library-questions.md) |
 | `/unread` | No argument |
 | `/read <token>` | Exactly one token of 64 characters of `[A-Za-z0-9_-]` |
 

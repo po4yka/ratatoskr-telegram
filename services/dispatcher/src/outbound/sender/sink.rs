@@ -102,6 +102,7 @@ fn options_of(payload: &MessagePayload) -> bot_api::MessageOptions {
             .reply_to_message_id
             .and_then(|id| i32::try_from(id).ok())
             .map(MessageId),
+        no_link_preview: payload.no_link_preview,
     }
 }
 

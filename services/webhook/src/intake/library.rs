@@ -12,7 +12,7 @@ const MAX_SEARCH_CHARS: usize = 256;
 const READ_TOKEN_TTL_SECS: i64 = 15 * 60;
 const MAX_TITLE_CHARS: usize = 160;
 const MAX_SNIPPET_CHARS: usize = 320;
-const HELP_BODY: &str = "<b>Ratatoskr commands</b>\n<code>/search &lt;query&gt;</code> — search the library (1–256 characters)\n<code>/unread</code> — show up to five unread items\n<code>/read &lt;token&gt;</code> — mark an offered item read; tokens expire after 15 minutes\n<code>/login</code> — a one-time code to sign in to the web client\n<code>/settings</code> — notification preferences";
+const HELP_BODY: &str = "<b>Ratatoskr commands</b>\n<code>/search &lt;query&gt;</code> — search the library (1–256 characters)\n<code>/ask &lt;question&gt;</code> — ask the library a question (1–1000 characters)\n<code>/unread</code> — show up to five unread items\n<code>/read &lt;token&gt;</code> — mark an offered item read; tokens expire after 15 minutes\n<code>/login</code> — a one-time code to sign in to the web client\n<code>/settings</code> — notification preferences";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Command {
@@ -296,6 +296,7 @@ async fn enqueue_page(
         parse_mode: Some("HTML".to_owned()),
         reply_markup: None,
         reply_to_message_id: None,
+        no_link_preview: false,
     };
     let Ok(content_hash) = payload.canonical() else {
         return telegram_persistence::UpdateState::Failed;
@@ -565,9 +566,15 @@ mod tests {
 
     #[test]
     fn help_copy_names_exact_commands_and_static_bounds() {
-        for command in ["/search &lt;query&gt;", "/unread", "/read &lt;token&gt;"] {
+        for command in [
+            "/search &lt;query&gt;",
+            "/ask &lt;question&gt;",
+            "/unread",
+            "/read &lt;token&gt;",
+        ] {
             assert!(HELP_BODY.contains(command));
         }
+        assert!(HELP_BODY.contains(&crate::intake::ask::MAX_CHARS.to_string()));
         assert!(HELP_BODY.contains(&MAX_SEARCH_CHARS.to_string()));
         assert!(HELP_BODY.contains(&PAGE_SIZE.to_string()));
         assert!(HELP_BODY.contains(&(READ_TOKEN_TTL_SECS / 60).to_string()));

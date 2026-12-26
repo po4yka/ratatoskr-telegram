@@ -42,6 +42,8 @@ pub struct MessageOptions {
     pub reply_markup: Option<serde_json::Value>,
     /// The message in the same chat that a sent message answers. An edit ignores it.
     pub reply_to: Option<MessageId>,
+    /// Show no preview of a link in the text.
+    pub no_link_preview: bool,
 }
 
 impl MessageOptions {
@@ -52,6 +54,7 @@ impl MessageOptions {
             parse_mode: Some("HTML".to_owned()),
             reply_markup: None,
             reply_to: None,
+            no_link_preview: false,
         }
     }
 }
@@ -232,6 +235,12 @@ impl Client {
             ),
             None => request,
         };
+        let request = match options {
+            Some(options) if options.no_link_preview => {
+                request.link_preview_options(link_preview_off())
+            }
+            _ => request,
+        };
         request.send().await.map_err(BotApiError::map)
     }
 
@@ -262,6 +271,12 @@ impl Client {
                 }
             }
             None => request,
+        };
+        let request = match options {
+            Some(options) if options.no_link_preview => {
+                request.link_preview_options(link_preview_off())
+            }
+            _ => request,
         };
         request.send().await.map_err(BotApiError::map)
     }
@@ -422,6 +437,16 @@ impl tokio::io::AsyncRead for DownloadStream {
             buf.put_slice(&drained);
         }
         std::task::Poll::Ready(Ok(()))
+    }
+}
+
+const fn link_preview_off() -> teloxide::types::LinkPreviewOptions {
+    teloxide::types::LinkPreviewOptions {
+        is_disabled: true,
+        url: None,
+        prefer_small_media: false,
+        prefer_large_media: false,
+        show_above_text: false,
     }
 }
 

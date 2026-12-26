@@ -85,6 +85,7 @@ pub fn compose_terminal(
                 parse_mode: Some("HTML".to_owned()),
                 reply_markup: page,
                 reply_to_message_id: None,
+                no_link_preview: false,
             };
         }
         if let (Some(username), true) = (username, wants_button) {
@@ -95,6 +96,7 @@ pub fn compose_terminal(
                 parse_mode: Some("HTML".to_owned()),
                 reply_markup: Some(url_button(&target)),
                 reply_to_message_id: None,
+                no_link_preview: false,
             };
         }
         return MessagePayload {
@@ -102,6 +104,7 @@ pub fn compose_terminal(
             parse_mode: Some("HTML".to_owned()),
             reply_markup: None,
             reply_to_message_id: None,
+            no_link_preview: false,
         };
     }
 
@@ -113,6 +116,7 @@ pub fn compose_terminal(
         parse_mode: Some("HTML".to_owned()),
         reply_markup: page,
         reply_to_message_id: None,
+        no_link_preview: false,
     }
 }
 

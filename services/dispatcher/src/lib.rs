@@ -10,6 +10,7 @@ pub mod follow;
 pub mod notifications;
 pub mod outbound;
 pub mod projection;
+pub mod questions;
 
 /// The dispatcher runtime role this package compiles.
 pub const ROLE: telegram_core::RuntimeRole = telegram_core::RuntimeRole::Dispatcher;

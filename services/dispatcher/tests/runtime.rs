@@ -204,7 +204,7 @@ async fn shutdown_fence_wins_before_a_new_claim() {
 }
 
 #[tokio::test]
-async fn production_runtime_owns_all_four_worker_roles() {
+async fn production_runtime_owns_all_five_worker_roles() {
     let db = database().await;
     let app = axum::Router::new().route(
         "/bot123456:synthetic/GetMe",
@@ -268,8 +268,8 @@ async fn production_runtime_owns_all_four_worker_roles() {
     assert!(public.is_none(), "the dispatcher serves no public listener");
     assert_eq!(
         background.task_count(),
-        4,
-        "sender, projection, follower, and notification are all lifecycle-owned"
+        5,
+        "sender, projection, follower, questions, and notification are all lifecycle-owned"
     );
     background.request_shutdown();
     background.join().await;

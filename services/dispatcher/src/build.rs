@@ -7,7 +7,9 @@
 //! - **the sender** drains the durable queue until cancellation
 //!   ([`OutboundSender::run_until_shutdown`]), sampling the queue-depth gauge once per cycle;
 //! - **the consumer** accepts operation events pushed into a bounded feed channel
-//!   ([`PROJECTION_FEED_CAPACITY`]) through [`DispatcherRuntime::projection_feed`].
+//!   ([`PROJECTION_FEED_CAPACITY`]) through [`DispatcherRuntime::projection_feed`];
+//! - **the question watcher** reads the questions to the library that wait for an answer
+//!   ([`crate::questions::QuestionWatcher`]).
 //!
 //! The feed is the transport seam (design D6). Shutdown closes admission, drains accepted events,
 //! and joins every task before the database and telemetry are closed.
@@ -210,11 +212,11 @@ pub fn spawn_runtime_with(
     );
     let consumer = ProjectionConsumer::new(
         database.clone(),
-        clock,
+        Arc::clone(&clock),
         config.render_interval_secs,
         bot_username,
     )
-    .with_web_base_url(web_base_url);
+    .with_web_base_url(web_base_url.clone());
 
     let (feed, receiver) = tokio::sync::mpsc::channel(PROJECTION_FEED_CAPACITY);
     let (cancel, shutdown) = tokio::sync::watch::channel(false);
@@ -235,10 +237,19 @@ pub fn spawn_runtime_with(
         "projection_consumer",
         consume_until_shutdown(consumer, receiver, shutdown.clone()),
     );
-    let follower = sessions.map(|sessions| {
-        crate::follow::OperationFollower::new(database.clone(), feed.clone(), sessions)
-    });
-    if let Some(follower) = follower {
+    if let Some(sessions) = sessions {
+        let watcher = crate::questions::QuestionWatcher::new(
+            database.clone(),
+            Arc::clone(&sessions),
+            clock,
+            web_base_url,
+        );
+        background.spawn(
+            "question_watcher",
+            watcher.run_until_shutdown(shutdown.clone()),
+        );
+        let follower =
+            crate::follow::OperationFollower::new(database.clone(), feed.clone(), sessions);
         let follower_admission = background.admission_fence();
         let follower_admission_closed = background.admission_closed();
         background.spawn(

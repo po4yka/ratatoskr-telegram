@@ -354,6 +354,7 @@ async fn send_and_edit_carry_parse_mode_and_reply_markup() {
         parse_mode: Some("HTML".to_owned()),
         reply_markup: Some(markup.clone()),
         reply_to: Some(MessageId(42)),
+        no_link_preview: true,
     };
     client(&harness.base_url)
         .send_message(ChatId(900_700_602), "<b>done</b>", Some(&options))
@@ -369,6 +370,7 @@ async fn send_and_edit_carry_parse_mode_and_reply_markup() {
         body["reply_parameters"]["allow_sending_without_reply"],
         true
     );
+    assert_eq!(body["link_preview_options"], json!({"is_disabled": true}));
 
     client(&harness.base_url)
         .edit_message_text(
@@ -382,6 +384,7 @@ async fn send_and_edit_carry_parse_mode_and_reply_markup() {
     let body = harness.requests()[1].body.clone().expect("body");
     assert_eq!(body["parse_mode"], "HTML");
     assert_eq!(body["reply_markup"], markup);
+    assert_eq!(body["link_preview_options"], json!({"is_disabled": true}));
 
     // Without options neither field may appear on the wire.
     client(&harness.base_url)
@@ -391,6 +394,7 @@ async fn send_and_edit_carry_parse_mode_and_reply_markup() {
     let body = harness.requests()[2].body.clone().expect("body");
     assert!(body.get("parse_mode").is_none(), "{body}");
     assert!(body.get("reply_markup").is_none(), "{body}");
+    assert!(body.get("link_preview_options").is_none(), "{body}");
 }
 
 /// `set_webhook` carries the registration URL and the admission secret as multipart form fields —

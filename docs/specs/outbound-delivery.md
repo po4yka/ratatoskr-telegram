@@ -9,8 +9,8 @@ with bounded retries and an honest state when the result is unknown.
   A process exit loses no job; a sender that starts later finds it in PostgreSQL without a trigger.
   The one exception is the sign-in code of `/login`, which no table may hold; see
   [Web sign-in](web-sign-in.md).
-- A row holds the bot id, chat, method, the whole rendered payload (HTML text and optional inline
-  keyboard), a content hash that covers the markup, the correlation id and the attempt state.
+- A row holds the bot id, chat, method, the whole rendered payload (HTML text, optional inline keyboard,
+  the answered message, and whether the link preview is off), a content hash that covers the markup, the correlation id and the attempt state.
 - The payload goes to the Bot API as stored. Parse mode and buttons survive the queue, restarts and
   retries. A job without markup sends no markup fields.
 

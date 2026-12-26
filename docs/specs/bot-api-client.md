@@ -22,6 +22,7 @@ a request to Telegram.
   keep their form.
 - `send_message` can answer another message of the same chat. When that message is gone, the new one is
   sent all the same.
+- Both can switch the link preview off (`link_preview_options`).
 - A call without these options leaves their fields out of the request.
 
 ## Update parsing

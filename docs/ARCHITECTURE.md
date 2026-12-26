@@ -273,6 +273,7 @@ Representative commands:
 /article <url>
 /repository <url>
 /search <query>
+/ask <question>
 /unread
 /read <opaque-token>
 /status
@@ -291,6 +292,10 @@ Unread results receive command-surface authority only while `library.read_state`
 The 64-character value resolves server-side to one analysis reference, expires in 15 minutes, and
 is consumed under bot/Telegram actor/internal-user/chat scope before the idempotent Platform PUT.
 Telegram stores no title or snippet in the authority row and never infers success from request send.
+
+`/ask` hands a question to Platform and binds it to one message. The dispatcher reads the question until
+it is finished and puts the answer in that message; see
+[`specs/library-questions.md`](specs/library-questions.md).
 
 ## 11. Article and document flow
 

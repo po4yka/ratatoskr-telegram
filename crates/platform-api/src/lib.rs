@@ -13,12 +13,14 @@ mod analysis;
 pub mod assertion;
 pub mod assertion_key;
 mod browser_code;
+mod questions;
 pub mod session;
 mod stream;
 mod tls;
 
 pub use analysis::Analysis;
 pub use browser_code::BrowserCode;
+pub use questions::{Answer, LibraryQuestion, Passage, QuestionFailure, QuestionState, Statement};
 pub use session::{Clock, SessionSource};
 pub use stream::EventStream;
 
@@ -66,6 +68,9 @@ pub enum PlatformError {
     /// The caller spent its allowance; retry after waiting.
     #[error("platform rate-limited the caller")]
     RateLimited,
+    /// As many questions of the caller wait for an answer as may wait; no time is known.
+    #[error("platform holds too many open questions of the caller")]
+    OpenQuestionLimit,
     /// Any other 4xx answer: a client-class mistake this build did not anticipate.
     #[error("platform answered with a client error status")]
     ClientError {
@@ -730,6 +735,12 @@ async fn bounded_json<T: serde::de::DeserializeOwned>(
         bytes.extend_from_slice(&chunk);
     }
     serde_json::from_slice(&bytes).map_err(PlatformError::Json)
+}
+
+/// The machine-readable member of an error body.
+#[derive(Deserialize)]
+struct ErrorCodeWire {
+    code: String,
 }
 
 #[derive(Deserialize)]

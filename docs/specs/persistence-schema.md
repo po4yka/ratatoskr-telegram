@@ -46,7 +46,8 @@ database itself enforces. `schema.sql` is the definition; this page says what mu
 ## Messages and jobs
 
 - `telegram.message_bindings` has one row per operation and chat. `retry_of` names the ended operation
-  that this one replaced after a resend, and is empty otherwise. `telegram.inbox` has one row per
+  that this one replaced after a resend, and is empty otherwise. A row of the kind `question` waits for
+  the answer to a [question to the library](library-questions.md), whose id is its `operation_id`. `telegram.inbox` has one row per
   consumed event id.
 - `telegram.outbound_jobs` stores the whole payload, so text, parse mode and buttons are the same after a
   restart. `outcome_unknown` is a state of its own, apart from retryable, sent and failed work.
