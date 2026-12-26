@@ -35,6 +35,8 @@ use telegram_persistence::IdentityProfile;
 use telegram_persistence::test_support::TestDatabase;
 use tower::ServiceExt;
 
+#[path = "support/hashes.rs"]
+mod hashes;
 #[path = "support/worker.rs"]
 mod worker_support;
 use worker_support::never_stopped;
@@ -545,6 +547,7 @@ async fn authorized_url_message_submits_capture_and_enqueues_ack() {
     let operation: uuid::Uuid = OPERATION_ID.parse().expect("synthetic uuid");
     assert_eq!(binding_count(&fixture, operation).await, 1);
     assert_eq!(outbound_job_count(&fixture).await, 1);
+    hashes::assert_content_hashes(fixture.database.pool()).await;
 
     let job: (String, Option<uuid::Uuid>, Option<String>, Option<String>) = sqlx::query_as(
         "select kind, operation_id, correlation_id,

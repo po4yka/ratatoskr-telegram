@@ -205,8 +205,8 @@ comment on column telegram.message_bindings.last_event_at is
 -- approximates enqueue order and the per-chat FIFO claim needs no separate sequence column.
 -- `payload` holds the whole rendered message — text, parse mode, and inline keyboard when the
 -- render carries one — so markup survives queueing, restarts, and retries bit-identically, and
--- is content-bearing: pruning aged rows later is a stated retention duty, not something this
--- schema performs today. `content_hash` is the sha256 hex of the canonical payload
+-- is content-bearing: the cleanup of the webhook sets it to `{}` seven days after the last change of
+-- a finished row, and the row stays. `content_hash` is the sha256 hex of the canonical payload
 -- serialization, computed by the caller, so an identical re-render is detectable without diffing.
 -- `state` uses ARCHITECTURE.md §18.1's exact tokens — these are vocabulary, not synonyms
 -- to be improved locally. `lease_expires_at` is NULL unless the row is claimed for sending; a
@@ -250,6 +250,10 @@ create index outbound_jobs_chat_idx on telegram.outbound_jobs (chat_id, id);
 -- The lease scan: rows in flight whose sender may have died.
 create index outbound_jobs_sending_idx on telegram.outbound_jobs (state)
     where state = 'sending';
+-- The cleanup scan: finished rows that still hold their content, oldest first.
+create index outbound_jobs_content_idx on telegram.outbound_jobs (updated_at)
+    where state in ('sent', 'superseded', 'failed_permanent', 'outcome_unknown', 'cancelled')
+      and payload <> '{}'::jsonb;
 create unique index outbound_jobs_notification_idx
     on telegram.outbound_jobs (notification_id, chat_id)
     where notification_id is not null;
@@ -265,7 +269,7 @@ comment on column telegram.outbound_jobs.id is
 comment on column telegram.outbound_jobs.payload is
     'The whole rendered message - text, parse mode, inline keyboard when one rides along - as '
     'jsonb, restored bit-identically across queueing, restarts, and retries. Content-bearing: '
-    'pruning aged rows is a stated retention duty this schema does not yet perform.';
+    'the cleanup empties it seven days after the last change of a finished row.';
 
 comment on column telegram.outbound_jobs.state is
     'ARCHITECTURE.md §18.1 job-state tokens: planned -> ready -> sending -> sent, plus '

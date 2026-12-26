@@ -25,6 +25,8 @@ use telegram_persistence::test_support::TestDatabase;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+#[path = "support/hashes.rs"]
+mod hashes;
 #[path = "support/worker.rs"]
 mod worker_support;
 use worker_support::never_stopped;
@@ -300,6 +302,7 @@ async fn a_question_needs_one_to_a_thousand_characters() {
             .iter()
             .all(|reply| reply["text"].as_str().unwrap().starts_with("Usage: "))
     );
+    hashes::assert_content_hashes(bot.database.pool()).await;
 
     bot.message(1104, &format!("/ask\n{}  ", "я".repeat(1000)))
         .await;

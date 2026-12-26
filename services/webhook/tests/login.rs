@@ -25,6 +25,8 @@ use telegram_persistence::AdmittedUpdate;
 use telegram_persistence::test_support::TestDatabase;
 use telegram_persistence::{IdentityProfile, UpdateState};
 
+#[path = "support/hashes.rs"]
+mod hashes;
 #[path = "support/worker.rs"]
 mod worker_support;
 use worker_support::never_stopped;
@@ -454,6 +456,7 @@ async fn every_refusal_gets_its_own_reply() {
         let fixture = Fixture::start(Harness::answering(codes)).await;
         assert_eq!(fixture.login(1).await, state, "{codes:?}");
         let replies = fixture.queued(1).await;
+        hashes::assert_content_hashes(fixture.test.pool()).await;
         assert_eq!(replies.len(), 1, "{codes:?}");
         assert!(replies[0].contains(expected), "{codes:?}: {}", replies[0]);
         assert!(fixture.sent().is_empty(), "{codes:?}");

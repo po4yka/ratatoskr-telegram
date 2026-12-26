@@ -68,3 +68,35 @@ async fn worker_runs_cleanup_on_startup() {
     assert_eq!(dialogue.lifecycle, DialogueLifecycle::Expired);
     assert_eq!(dialogue.version, 1);
 }
+
+/// Seven days after its end a message is only a row without content.
+#[tokio::test]
+async fn worker_empties_messages_that_ended_a_week_ago() {
+    let test = TestDatabase::create().await.expect("database");
+    for (chat, days) in [(1_i64, 6), (2, 8)] {
+        sqlx::query(
+            "insert into telegram.outbound_jobs
+                 (id, bot_id, chat_id, kind, payload, content_hash, state, updated_at)
+             values ($1, $2, $3, 'send_message', '{\"text\": \"private\"}', 'hash', 'sent',
+                     now() - make_interval(days => $4))",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(BOT)
+        .bind(chat)
+        .bind(days)
+        .execute(test.pool())
+        .await
+        .expect("job");
+    }
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    drop(sender);
+
+    intake::run_worker(test.database.clone(), receiver, None, never_stopped()).await;
+
+    let left: Vec<String> =
+        sqlx::query_scalar("select payload::text from telegram.outbound_jobs order by chat_id")
+            .fetch_all(test.pool())
+            .await
+            .expect("payloads");
+    assert_eq!(left, ["{\"text\": \"private\"}", "{}"]);
+}

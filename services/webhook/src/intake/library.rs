@@ -298,7 +298,7 @@ async fn enqueue_page(
         reply_to_message_id: None,
         no_link_preview: false,
     };
-    let Ok(content_hash) = payload.canonical() else {
+    let Ok(content_hash) = payload.content_hash() else {
         return telegram_persistence::UpdateState::Failed;
     };
     let job = telegram_persistence::outbound_jobs::NewOutboundJob {
