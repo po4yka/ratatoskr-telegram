@@ -43,6 +43,13 @@ according to the preferences that the recipient set with `/settings`.
 
 - The global switch and the class override apply before anything is queued. A disabled class gives the
   decision `suppressed`, without a job.
+- An entry of a feed gets no message of its own, because the daily summary names it. So `analysis_ready`
+  is `suppressed`, whatever the preferences say, when its `operation_ref` names an operation whose
+  `origin` is `feed` in `GET /v1/operations/{operation_id}` of Platform. The dispatcher reads the
+  operation with the session of the recipient, before it reads the analysis.
+- An operation that Platform does not know, or with another origin, is no entry of a feed. When Platform
+  cannot answer, the message is redelivered as for the analysis below, and the fifth delivery sends it
+  rather than lose it.
 - A custom window of the user wins over the hint of the producer. `inherit` uses a valid hint, and
   `disabled` ignores it.
 - A notification inside the window waits until the end of the window, unless its priority is high and the
@@ -59,10 +66,12 @@ according to the preferences that the recipient set with `/settings`.
 - `analysis_ready` without `analysis_ref` shows its title and its detail, without a read and without a
   button. So Channel Digests announces a scheduled digest: the detail holds the address of its page as
   text, which Telegram makes a link.
+- `watch_triggered` announces the daily summary of the feeds in the same way: its detail holds the address
+  of the page of the feeds as text.
 - When Platform does not know the analysis, the message holds the title and the detail only. When
   Platform cannot answer, the bus message is redelivered after 30 seconds; the fifth delivery sends the
   title and the detail, with the button to the page of the analysis when the web address is configured.
-  One read takes at most 20 seconds.
+  One read, of the operation or of the analysis, takes at most 20 seconds.
 - A message that names an operation in `operation_ref` answers the message of that operation in the same
   chat. Without such a message, or after the person deleted it, it stands alone.
 - A raw domain payload, credential, provider error, username, URL with a secret or trace is never
