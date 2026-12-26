@@ -26,6 +26,7 @@ use tracing::Instrument as _;
 
 use crate::intake::QueuedUpdate;
 use crate::intake::access;
+use crate::intake::ask;
 use crate::intake::capture::CaptureRequest;
 use crate::intake::classify::supported;
 use crate::intake::github;
@@ -401,6 +402,20 @@ async fn self_domain_action(
 
     let update_id = i64::from(item.update.id.0);
     // A forwarded message is somebody else's text, not a command of the sender.
+    if parts.forward.is_none()
+        && let Some(question) = parts.text.and_then(ask::parse)
+    {
+        let asking = ask::Asking {
+            bot_id: item.bot_id,
+            update_id,
+            telegram_user_id: parts.sender_id,
+            chat_id: parts.chat_id,
+            message_id: parts.message_id,
+            edited: parts.edited,
+            question,
+        };
+        return ask::handle(database, &asking, context).await;
+    }
     if parts.forward.is_none() && parts.text.is_some_and(login::is_command) {
         return login::handle(
             database,
@@ -555,6 +570,7 @@ pub(super) async fn enqueue_text(
         parse_mode: Some("HTML".to_owned()),
         reply_markup: None,
         reply_to_message_id: None,
+        no_link_preview: false,
     };
     let Ok(content_hash) = payload.canonical() else {
         return UpdateState::Failed;
@@ -594,6 +610,7 @@ struct MessageParts<'a> {
     caption: Option<&'a str>,
     sender_id: i64,
     chat_id: i64,
+    message_id: i64,
     forward: Option<telegram_persistence::interaction_tokens::CaptureOrigin>,
     attachment: Option<MessageAttachment>,
     /// The update reports an edit of a message.
@@ -633,6 +650,7 @@ fn message_parts(kind: &bot_api::UpdateKind) -> Option<MessageParts<'_>> {
         caption: message.caption(),
         sender_id: i64::try_from(sender.id.0).ok()?,
         chat_id: message.chat.id.0,
+        message_id: i64::from(message.id.0),
         forward: message.forward_origin().and_then(minimize_origin),
         attachment: message_attachment(message),
         edited: matches!(kind, bot_api::UpdateKind::EditedMessage(_)),

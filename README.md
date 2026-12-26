@@ -222,6 +222,7 @@ The command surface is:
 /help
 /summarize <url>
 /search <query>
+/ask <question>
 /unread
 /read <opaque-token>
 /settings
@@ -237,6 +238,10 @@ Platform. `/unread` is a five-item unread browse. When Platform advertises
 the token contains no item identifier and is bound to the bot, Telegram actor, canonical user, and
 private chat. A read is reported successful only after Platform returns authoritative `read`.
 Timeout after a possibly applied PUT is reported as unknown with `/unread` reconciliation guidance.
+
+`/ask` asks the library a question. The answer replaces the first reply when Knowledge has it, with
+statements that cite their sources; see
+[`docs/specs/library-questions.md`](docs/specs/library-questions.md).
 
 `/login` sends a one-time code for the web client; see
 [`docs/specs/web-sign-in.md`](docs/specs/web-sign-in.md).
@@ -471,6 +476,7 @@ telegram_updates_denied_total
 telegram_capture_submissions_total
 telegram_identity_binding_total
 telegram_library_commands_total
+telegram_library_questions_total
 telegram_interaction_token_presentations_total
 telegram_dialogue_transitions_total
 telegram_interaction_cleanup_rows_total

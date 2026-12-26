@@ -55,6 +55,7 @@ fn notification(internal_user: uuid::Uuid, class: &str, now: i64) -> NewNotifica
             parse_mode: Some("HTML".to_owned()),
             reply_markup: None,
             reply_to_message_id: None,
+            no_link_preview: false,
         },
         operation_id: None,
         correlation_id: Some("operation:018f0000-0000-7000-8000-000000000302".to_owned()),

@@ -8,7 +8,7 @@ use secrecy::SecretString;
 use serde::Deserialize;
 
 use crate::session::SessionSource;
-use crate::{Client, ExchangeAssertionWire, PlatformError, bounded_json};
+use crate::{Client, ErrorCodeWire, ExchangeAssertionWire, PlatformError, bounded_json};
 
 /// The `404` of a deployment that has no web sign-in. The account that is not linked has another code.
 const ROUTE_NOT_FOUND: &str = "platform.route.not_found";
@@ -30,11 +30,6 @@ pub struct BrowserCode {
 struct CodeWire {
     code: String,
     expires_at: Timestamp,
-}
-
-#[derive(Deserialize)]
-struct ErrorCodeWire {
-    code: String,
 }
 
 impl Client {

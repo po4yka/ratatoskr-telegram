@@ -259,6 +259,7 @@ fn message_job(
         parse_mode: Some("HTML".to_owned()),
         reply_markup,
         reply_to_message_id: None,
+        no_link_preview: false,
     };
     let content_hash = payload.canonical()?;
     Ok(telegram_persistence::outbound_jobs::NewOutboundJob {
@@ -299,7 +300,8 @@ const fn platform_failure_class(error: &platform_api::PlatformError) -> &'static
         platform_api::PlatformError::MalformedFrame => "malformed_frame",
         platform_api::PlatformError::Network(_) => "network",
         platform_api::PlatformError::Timeout => "timeout",
-        platform_api::PlatformError::RateLimited => "rate_limited",
+        platform_api::PlatformError::RateLimited
+        | platform_api::PlatformError::OpenQuestionLimit => "rate_limited",
         platform_api::PlatformError::ServerError { .. } => "server_error",
         platform_api::PlatformError::Json(_) => "invalid_response",
     }
