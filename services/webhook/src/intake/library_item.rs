@@ -15,8 +15,10 @@ use super::worker::{CaptureContext, ProcessingOutcome, enqueue_text, now_secs};
 /// The most of a title that the question shows.
 const TITLE_CHARS: usize = 256;
 
-const EXPIRED: &str = "This action has expired. Please start again.";
-const GONE: &str = "This item is not in the library any more.";
+const QUESTION_EXPIRED: &str = "This question ran out, and nothing was deleted. Press \u{201c}Delete\u{2026}\u{201d} under the analysis to ask again.";
+const OLD: &str = "This button is too old. Send the link or the file again to get new buttons, or open the item in the web client.";
+const GONE: &str =
+    "This item is not in the library any more; send the link or the file again to save it.";
 const NEWER: &str = "There is a newer analysis of this item already. The library shows it.";
 const OPEN: &str = "A new analysis of this item is on its way already.";
 const REPEATING: &str =
@@ -41,11 +43,10 @@ pub(super) async fn handle(
     let message = callback.regular_message()?;
     let person = i64::try_from(callback.from.id.0).ok()?;
     let scope = (bot_id, person, message.chat.id.0);
-    let press = match database
-        .item_press(callback.data.as_deref()?, scope, now_secs())
-        .await
-    {
-        Ok(press) => press?,
+    let token = callback.data.as_deref()?;
+    let message_id = i64::from(message.id.0);
+    let press = match find(database, token, scope, message_id).await {
+        Ok(found) => found?,
         Err(error) => {
             tracing::error!(%error, class = "button_lookup_failed", "a button could not be looked up");
             return Some(ProcessingOutcome::RetryRecoverableAction);
@@ -54,13 +55,20 @@ pub(super) async fn handle(
     if let Err(error) = context.bot_api.answer_callback_query(&callback.id.0).await {
         tracing::warn!(%error, class = "callback_answer_failed", "callback answer failed");
     }
+    let press = match press {
+        Found::Button(press) => press,
+        Found::Lost(text) => {
+            let said = enqueue_text(database, scope.0, scope.2, text).await;
+            return Some(said.into());
+        }
+    };
     let pressed = Pressed {
         database,
         context,
         update_id,
         press,
-        message_id: i64::from(message.id.0),
-        token: callback.data.as_deref()?,
+        message_id,
+        token,
     };
     Some(match pressed.act().await {
         Ok(outcome) => outcome,
@@ -69,6 +77,29 @@ pub(super) async fn handle(
             ProcessingOutcome::RetryRecoverableAction
         }
     })
+}
+
+/// What a press found.
+enum Found {
+    Button(ItemPress),
+    /// The button has no record any more, and this is what the user can do.
+    Lost(&'static str),
+}
+
+async fn find(
+    database: &Database,
+    token: &str,
+    scope: (i64, i64, i64),
+    message_id: i64,
+) -> Result<Option<Found>, PersistenceError> {
+    let press = database
+        .item_press(token, scope, message_id, now_secs())
+        .await?;
+    if let Some(press) = press {
+        return Ok(Some(Found::Button(press)));
+    }
+    let removed = database.is_item_removed(scope, message_id).await?;
+    Ok(removed.map(|removed| Found::Lost(if removed { GONE } else { OLD })))
 }
 
 struct Pressed<'a> {
@@ -85,7 +116,10 @@ impl Pressed<'_> {
         match (self.press.state, self.press.action) {
             // The first press had its effect, and its message shows it.
             (PressState::Consumed, _) => Ok(UpdateState::Processed.into()),
-            (PressState::Expired, _) => Ok(self.say(EXPIRED).await),
+            (PressState::Expired, ItemAction::Repeat | ItemAction::AskDeletion) => {
+                Ok(self.say(OLD).await)
+            }
+            (PressState::Expired, _) => Ok(self.say(QUESTION_EXPIRED).await),
             (PressState::Live, ItemAction::Repeat) => self.repeat().await,
             (PressState::Live, ItemAction::AskDeletion) => self.ask().await,
             (PressState::Live, ItemAction::Delete) => self.delete().await,
@@ -97,7 +131,10 @@ impl Pressed<'_> {
         let observed = |outcome| observe(CommandClass::AnalyseAgain, outcome);
         let sessions = &self.context.sessions;
         let analysis_id = self.press.analysis_id;
-        // A press that waited in the queue, or that is repeated later, must not pay twice.
+        // The key belongs to the analysis, so no press pays for it twice. Only a repeat that ended makes
+        // room for another request, and it is read before the analysis: when a repeat ends in between, the
+        // key is still its own, and Platform answers with it.
+        let ended = self.database.last_ended_repeat(&self.press).await?;
         match sessions.analysis(&self.subject(), analysis_id).await {
             Ok(analysis) if analysis.newer_analysis_id.is_some() => {
                 observed(Outcome::Success);
@@ -109,10 +146,10 @@ impl Pressed<'_> {
                 return Ok(self.say(gone_or(&error, NOT_STARTED)).await);
             }
         }
-        // Each press is a request of its own, and a repeat of the same update is the same one.
         let key = digest(&format!(
             "item-repeat.v1|{}|{analysis_id}|{}",
-            self.press.scope.1, self.update_id
+            self.press.scope.1,
+            ended.unwrap_or_default()
         ));
         let operation_id = match sessions
             .change_item(&self.subject(), ItemChange::Repeat, analysis_id, &key)

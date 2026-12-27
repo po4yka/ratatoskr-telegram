@@ -22,6 +22,7 @@ use ratatoskr_telegram_webhook::intake::{self, CaptureContext, Intake, IntakeSet
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use telegram_persistence::IdentityProfile;
+use telegram_persistence::outbound_jobs::MessagePayload;
 use telegram_persistence::test_support::TestDatabase;
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -38,7 +39,10 @@ const USER: &str = "018f0000-0000-7000-8000-00000000abcd";
 const CAPTURE: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0701);
 const REPEAT: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0702);
 const ANALYSIS: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0401);
-const GONE: &str = "This item is not in the library any more.";
+const GONE: &str = "This item is not in the library any more; send the link or the file again to \
+                    save it.";
+const OLD: &str = "This button is too old. Send the link or the file again to get new buttons, or \
+                   open the item in the web client.";
 /// The message of the bot whose buttons are pressed.
 const SHOWN: i64 = 99;
 const QUESTION: i64 = 100;
@@ -401,10 +405,73 @@ async fn a_question_runs_out() {
     .await
     .unwrap();
     world.press(QUESTION, &confirm).await;
-    assert_eq!(
-        world.text().await,
-        "This action has expired. Please start again."
+    let text = world.text().await;
+    assert!(text.contains("nothing was deleted"), "{text}");
+    assert!(
+        text.contains("Press \u{201c}Delete\u{2026}\u{201d}"),
+        "{text}"
     );
+    assert_eq!(world.platform.changes(), []);
+}
+
+/// The access of the person counts at the press, and the button only under a message of its item.
+#[tokio::test]
+async fn a_button_needs_access_and_its_own_message() {
+    let world = World::new().await;
+    let (delete, repeat) = (
+        world.button("Delete…").await,
+        world.button("Analyse again").await,
+    );
+    let (confirm, _) = world.ask(&delete).await;
+    for data in [&confirm, &repeat] {
+        world.press(77, data).await;
+        assert!(world.text().await.contains("expired"));
+    }
+    sqlx::query("update telegram.identities set access_state = 'disabled'")
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+    let jobs = world.jobs().await;
+    for (message_id, data) in [(QUESTION, &confirm), (SHOWN, &repeat)] {
+        world.press(message_id, data).await;
+    }
+    assert_eq!(world.jobs().await, jobs);
+    assert_eq!(world.platform.changes(), []);
+}
+
+/// The record of a button goes after 90 days, or with the item in whatever client it was deleted.
+#[tokio::test]
+async fn a_button_without_a_record_says_what_to_do() {
+    let world = World::new().await;
+    let (delete, repeat) = (
+        world.button("Delete…").await,
+        world.button("Analyse again").await,
+    );
+    sqlx::query(
+        "update telegram.interaction_tokens
+         set created_at = now() - interval '91 days', expires_at = now() - interval '1 day'",
+    )
+    .execute(world.db.pool())
+    .await
+    .unwrap();
+    world.press(SHOWN, &repeat).await;
+    assert_eq!(world.text().await, OLD);
+    sqlx::query("delete from telegram.interaction_tokens")
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+    world.press(SHOWN, &delete).await;
+    assert_eq!(world.text().await, OLD);
+
+    let last = MessagePayload::text("Deleted");
+    world
+        .db
+        .database
+        .record_removals(OWNER, &[CAPTURE], None, &last, 1_800_000_000)
+        .await
+        .unwrap();
+    world.press(SHOWN, &repeat).await;
+    assert_eq!(world.text().await, GONE);
     assert_eq!(world.platform.changes(), []);
 }
 
@@ -519,6 +586,17 @@ async fn a_repeat_gets_a_message_that_follows_it() {
     .await
     .unwrap();
     assert_eq!(bindings, 1);
+
+    // Only a repeat that ended without a new analysis makes room for another request.
+    let ended = world
+        .db
+        .database
+        .mark_terminal(REPEAT, OWNER, 1_800_000_000);
+    ended.await.unwrap();
+    world.press(SHOWN, &repeat).await;
+    let changes = world.platform.changes();
+    assert_eq!(changes[0], changes[1]);
+    assert_ne!(changes[1], changes[2]);
 }
 
 #[tokio::test]
@@ -546,5 +624,5 @@ async fn a_repeat_that_cannot_start_says_so() {
 
     let changes = world.platform.changes();
     assert_eq!(changes[0], changes[1], "one press has one key");
-    assert_ne!(changes[1], changes[2], "a later press is a new request");
+    assert_eq!(changes[1], changes[2], "a later press asks for the same");
 }

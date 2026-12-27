@@ -57,7 +57,7 @@ impl Database {
     /// in the chat, and keep `cursor`: all of it or nothing. Returns how many messages get the edit.
     ///
     /// A message that was not sent yet is cancelled. The finished jobs lose their content, and the
-    /// address of the capture goes with its link token. A capture that is recorded already changes
+    /// address of the capture goes with its link token, and so do the tokens of the buttons. A capture that is recorded already changes
     /// nothing.
     ///
     /// # Errors
@@ -91,7 +91,7 @@ impl Database {
             .iter()
             .map(|binding| binding.operation_id)
             .collect();
-        forget(&mut transaction, chat_id, &ids, now).await?;
+        forget(&mut transaction, chat_id, &ids, captures, now).await?;
 
         let mut edits = 0;
         for binding in &bindings {
@@ -230,10 +230,15 @@ async fn forget(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     chat_id: i64,
     ids: &[Uuid],
+    captures: &[Uuid],
     now: i64,
 ) -> Result<(), PersistenceError> {
-    for statement in [
-        "with withdrawn as (
+    // A capture without a message of its own still has the tokens of its announcement. A capture that is
+    // listed again must not lose the edit that waits, so only the tokens follow the captures.
+    let captures = [ids, captures].concat();
+    for (statement, ids) in [
+        (
+            "with withdrawn as (
              update telegram.outbound_jobs
              set state = case kind when 'send_message' then 'cancelled' else 'superseded' end,
                  payload = '{}'::jsonb, updated_at = to_timestamp($3)
@@ -244,13 +249,20 @@ async fn forget(
          update telegram.notification_decisions
          set outcome = 'suppressed', updated_at = to_timestamp($3)
          where outbound_job_id in (select id from withdrawn)",
+            ids,
+        ),
         // `updated_at` changes too, so that every statement takes the same values.
-        "update telegram.outbound_jobs set payload = '{}'::jsonb, updated_at = to_timestamp($3)
+        (
+            "update telegram.outbound_jobs set payload = '{}'::jsonb, updated_at = to_timestamp($3)
          where chat_id = $1 and operation_id = any($2) and payload <> '{}'::jsonb
            and state in ('sent', 'superseded', 'failed_permanent', 'outcome_unknown', 'cancelled')",
-        "delete from telegram.interaction_tokens
-         where chat_id = $1 and operation_id = any($2) and surface = 'deep_link'
-           and created_at <= to_timestamp($3)",
+            ids,
+        ),
+        (
+            "delete from telegram.interaction_tokens
+         where chat_id = $1 and operation_id = any($2) and created_at <= to_timestamp($3)",
+            &captures,
+        ),
     ] {
         sqlx::query(statement)
             .bind(chat_id)

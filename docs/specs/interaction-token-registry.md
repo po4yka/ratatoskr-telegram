@@ -36,15 +36,17 @@ The one place that gives meaning to the opaque tokens in callback buttons, `/sta
 ## Tokens of an item
 
 - The four `item_` actions belong to the [library actions](library-actions.md). Such a token names the
-  capture and the analysis of the item. It has no dialogue and no expected message, and it checks the bot,
-  the Telegram user and the chat.
+  capture and the analysis of the item, and has no dialogue. A press checks the bot, the Telegram user, the
+  chat, the access of the user at that time, and that its message is one of the same capture.
 - `item_repeat` and `item_delete` are the buttons under an analysis. They can be used until they expire, 90
   days after the last message that got them. A chat has one of each for an analysis, and every message that
-  shows the analysis carries the same ones. Neither changes an item by itself: `item_delete` only asks a
-  question, and Platform joins a repeat to the one that is open.
+  shows the analysis carries the same ones. They are the only actions that can be used more than once,
+  because `item_delete` only asks a question, and `item_repeat` starts at most one paid call for one
+  analysis ([Library actions](library-actions.md#analyse-again)).
 - `item_delete_confirm` and `item_keep` are the buttons of that question. They expire after 5 minutes. The
   first one that takes effect consumes both, in one transaction with the change of the question.
-- A deletion of the item leaves these tokens, so that an old button can say that the item is gone.
+- A deletion of the item, in whatever client, removes its tokens at once. The answer to an old button then
+  comes from the binding of its message.
 
 ## Library read tokens
 
@@ -60,6 +62,7 @@ The one place that gives meaning to the opaque tokens in callback buttons, `/sta
 - A deep-link token stays while its operation has a binding that is not terminal, because the
   dispatcher reads the owner of the operation from it.
 - A deleted token gets the same answer as an expired one.
+- Each reason for a cleanup has its own index, so a pass does not read the tokens that still work.
 - Cleanup never deletes operations, message bindings, outbound jobs or other service state.
 
 Tests: `crates/persistence/tests/interaction_tokens.rs`,

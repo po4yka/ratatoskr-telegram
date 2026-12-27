@@ -32,7 +32,7 @@ feeds, an answer to a question that was sent before, and every copy that the use
 - An older edit that still waits becomes `superseded`, and a message that was not sent yet becomes
   `cancelled`. An analysis that Platform announces after the deletion is `suppressed`.
 - The finished jobs of the message lose their content at once, and the link token of the capture goes
-  with the address that it holds.
+  with the address that it holds. The tokens of the [buttons](library-actions.md) go too.
 
 | Answer of Telegram to the last edit | Effect |
 |---|---|

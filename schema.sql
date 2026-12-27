@@ -524,11 +524,15 @@ create table telegram.interaction_tokens (
 );
 
 create index interaction_tokens_dialogue_idx
-    on telegram.interaction_tokens (dialogue_id);
+    on telegram.interaction_tokens (dialogue_id)
+    where dialogue_id is not null;
 
 create index interaction_tokens_operation_idx
-    on telegram.interaction_tokens (operation_id)
-    where surface = 'deep_link';
+    on telegram.interaction_tokens (operation_id);
+
+create index interaction_tokens_consumed_idx
+    on telegram.interaction_tokens (consumed_at)
+    where consumed_at is not null;
 
 -- One pair of buttons for an analysis in a chat, whatever number of messages shows it.
 create unique index interaction_tokens_item_button_idx
@@ -539,4 +543,6 @@ create index interaction_tokens_cleanup_idx
     on telegram.interaction_tokens (expires_at, token);
 
 comment on table telegram.interaction_tokens is
-    'Opaque, expiring, fully scoped callback, deep-link, and command authorities with one-time consumption.';
+    'Opaque, expiring, fully scoped callback, deep-link, and command authorities with one-time consumption. '
+    'Only item_repeat and item_delete can be used until they expire: item_delete only asks a question, and '
+    'item_repeat starts at most one paid call for one analysis.';

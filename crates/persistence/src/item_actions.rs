@@ -191,8 +191,8 @@ impl Database {
             .map(|(repeat, delete)| ItemButtons { repeat, delete }))
     }
 
-    /// What the button with `token` does for exactly this bot, person and chat. `None` when it is no
-    /// button of an item, or not one of theirs.
+    /// What the button with `token` does for exactly this bot, person and chat, under the message
+    /// `message_id` of its item. `None` when it is no button of an item, or not one of theirs.
     ///
     /// # Errors
     ///
@@ -201,20 +201,27 @@ impl Database {
         &self,
         token: &str,
         scope: (i64, i64, i64),
+        message_id: i64,
         now: i64,
     ) -> Result<Option<ItemPress>, PersistenceError> {
         let row: Option<(String, Uuid, Uuid, bool, bool)> = sqlx::query_as(
             "select action, operation_id, analysis_id, consumed_at is not null,
                     expires_at <= to_timestamp($5)
-             from telegram.interaction_tokens
+             from telegram.interaction_tokens button
              where token = $1 and bot_id = $2 and telegram_user_id = $3 and chat_id = $4
-               and surface = 'callback' and operation_id is not null and analysis_id is not null",
+               and surface = 'callback' and operation_id is not null and analysis_id is not null
+               and exists (select from telegram.message_bindings message
+                           where message.bot_id = $2 and message.chat_id = $4
+                             and message.message_id = $6 and message.removed_at is null
+                             and coalesce(message.capture_id, message.operation_id)
+                                 = button.operation_id)",
         )
         .bind(token)
         .bind(scope.0)
         .bind(scope.1)
         .bind(scope.2)
         .bind(now)
+        .bind(message_id)
         .fetch_optional(self.pool())
         .await
         .map_err(PersistenceError::Query)?;
@@ -241,6 +248,56 @@ impl Database {
                 })
             }),
         )
+    }
+
+    /// Whether the item of the message `message_id` was deleted. `None` when the message is not one about a
+    /// capture in the private chat of this person.
+    ///
+    /// # Errors
+    ///
+    /// [`PersistenceError::Query`] if the lookup fails.
+    pub async fn is_item_removed(
+        &self,
+        scope: (i64, i64, i64),
+        message_id: i64,
+    ) -> Result<Option<bool>, PersistenceError> {
+        sqlx::query_scalar(
+            "select message.removed_at is not null
+             from telegram.message_bindings message
+             join telegram.private_chat_bindings owner using (chat_id)
+             where message.bot_id = $1 and owner.telegram_user_id = $2 and message.chat_id = $3
+               and message.message_id = $4 and message.kind in ('operation', 'notice')
+             limit 1",
+        )
+        .bind(scope.0)
+        .bind(scope.1)
+        .bind(scope.2)
+        .bind(message_id)
+        .fetch_optional(self.pool())
+        .await
+        .map_err(PersistenceError::Query)
+    }
+
+    /// The last repeat of the item of `press` that ended, as far as the chat knows.
+    ///
+    /// # Errors
+    ///
+    /// [`PersistenceError::Query`] if the lookup fails.
+    pub async fn last_ended_repeat(
+        &self,
+        press: &ItemPress,
+    ) -> Result<Option<Uuid>, PersistenceError> {
+        sqlx::query_scalar(
+            "select operation_id from telegram.message_bindings
+             where bot_id = $1 and chat_id = $2 and capture_id = $3 and kind = 'operation' and terminal
+             order by id desc limit 1",
+        )
+        .bind(press.scope.0)
+        .bind(press.scope.2)
+        .bind(press.capture)
+        .fetch_optional(self.pool())
+        .await
+        .map_err(PersistenceError::Query)
     }
 
     /// Settle the update and queue the question about the deletion, with the authority of its two

@@ -19,7 +19,12 @@ both; see `docs/specs/library-deletion.md` in `ratatoskr-platform`.
 - The bot reads the analysis first. When the library has a newer one, or no longer has the item, the bot
   says so and asks for nothing.
 - It then sends `POST /v1/library/items/{analysis_id}/reanalysis`. The idempotency key comes from the user,
-  the analysis and the Telegram update, so an update that is processed again never pays twice.
+  the analysis and the last repeat of the item that ended in the chat, not from the press. So a repeated or
+  redelivered press asks for the same operation and never starts a second paid call.
+- After a repeat ends, the key changes, so the user can try again after a failure. After a success the
+  library has a newer analysis, and the press asks for nothing. The bot reads the ended repeat before the
+  analysis, so a repeat that ends between the two reads still gets its own key.
+- Platform keeps a key for 24 hours, and never starts a second repeat while one is open.
 - A new message shows how the analysis goes on, and becomes the new analysis. The message with the old one
   does not change. It is a binding of the kind `operation` whose `capture_id` names the capture, and the
   dispatcher follows it for the person of the private chat.
@@ -45,8 +50,11 @@ both; see `docs/specs/library-deletion.md` in `ratatoskr-platform`.
 
 | Situation | Answer |
 |---|---|
-| The library no longer has the item | "This item is not in the library any more." |
-| The question ran out, or the button is older than its record | "This action has expired. Please start again." |
+| The library no longer has the item, or it was deleted in another client | The item is not in the library any more; the link or the file can be sent again |
+| The question ran out | Nothing was deleted; "Delete…" under the analysis asks again |
+| A button under an analysis expired or lost its record | Send the link or the file again to get new buttons, or open the item in the web client |
+| Another user, another chat, or a message that is not about the item | "This action has expired. Please start again." |
+| The user has no access now | None |
 | A button of the question is pressed again after it worked | None; the message shows the result |
 | Platform refuses, answers `503` or cannot be reached | Nothing was started, or nothing was deleted |
 | No clear answer comes after the request may have arrived | The outcome is not known |

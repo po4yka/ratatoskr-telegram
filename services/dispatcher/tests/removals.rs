@@ -302,9 +302,9 @@ async fn every_message_of_a_deleted_item_loses_its_text_once() {
     );
 }
 
-/// A message about a new analysis is one of the item, and its old button can still say what happened.
+/// A message about a new analysis is one of the item, and the buttons lose their records at once.
 #[tokio::test]
-async fn a_deletion_reaches_the_message_of_a_repeat_and_leaves_its_button() {
+async fn a_deletion_reaches_the_message_of_a_repeat_and_takes_the_buttons() {
     let world = World::new(StatusCode::OK).await;
     let repeat = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0951);
     let analysis_id = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0952);
@@ -329,9 +329,14 @@ async fn a_deletion_reaches_the_message_of_a_repeat_and_leaves_its_button() {
 
     let deleted = |message_id| (Some(message_id), DELETED.to_owned());
     assert_eq!(world.texts().await, [deleted(42), deleted(45)]);
-    let press = database.item_press(&buttons.repeat, (BOT, CHAT, CHAT), T0);
-    let press = press.await.unwrap().unwrap();
-    assert_eq!((press.capture, press.analysis_id), (CAPTURE, analysis_id));
+    let left: i64 = sqlx::query_scalar(
+        "select count(*) from telegram.interaction_tokens where analysis_id = $1",
+    )
+    .bind(analysis_id)
+    .fetch_one(world.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
 }
 
 #[tokio::test]
