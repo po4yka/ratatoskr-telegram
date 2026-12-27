@@ -135,7 +135,7 @@ async fn an_answer_is_queued_only_by_the_worker_that_settles_the_update() {
     };
     for _ in 0..2 {
         test.database
-            .settle_update_with_answer(BOT, 1, Some(&answer), T0)
+            .settle_update_with_answer(BOT, 1, Some(&answer), None, T0)
             .await
             .expect("the answer");
         assert_eq!(effects(&test, 1).await, ("processed".to_owned(), 0, 1));

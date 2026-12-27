@@ -4,7 +4,7 @@
 //! is read too.
 
 use platform_api::session::SessionSource;
-use platform_api::{OperationSnapshotView, PlatformError};
+use platform_api::{OperationSnapshotView, OperationStatus, PlatformError};
 use uuid::Uuid;
 
 use crate::CaptureResult;
@@ -15,6 +15,8 @@ const ANALYSIS_RESULT: &str = "knowledge.analysis";
 const DOCUMENT_RESULT: &str = "content.document";
 /// The result kind of a post in the library of its provider.
 const POST_RESULT: &str = "social.post";
+/// What the code of every warning about a missing analysis starts with.
+const ANALYSIS_WARNINGS: &str = "knowledge.analysis.";
 /// The one warning that promises an analysis later.
 const DEFERRED_WARNING: &str = "knowledge.analysis.deferred";
 
@@ -61,6 +63,16 @@ fn analysis_of(operation: &OperationSnapshotView) -> Option<Uuid> {
         .iter()
         .filter(|result| result.result_kind == ANALYSIS_RESULT)
         .find_map(|result| analysis_id(&result.target))
+}
+
+/// Whether the text was saved and its analysis failed for good, so that only a new capture can bring one.
+#[must_use]
+pub fn analysis_failed(operation: &OperationSnapshotView) -> bool {
+    operation.status == OperationStatus::PartiallySucceeded
+        && analysis_of(operation).is_none()
+        && operation.warnings.iter().any(|warning| {
+            warning.code.starts_with(ANALYSIS_WARNINGS) && warning.code != DEFERRED_WARNING
+        })
 }
 
 /// The identity in a reference `analysis:<uuid>`.

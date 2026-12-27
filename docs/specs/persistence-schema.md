@@ -33,6 +33,7 @@ database itself enforces. `schema.sql` is the definition; this page says what mu
 - `telegram.chats` has one row per `chat_id`, with the type (`private` only), the access state and
   timestamps.
 - `telegram.private_chat_bindings` connects a user to a private chat. A chat belongs to one user.
+  `removals_cursor` is how far the chat has followed the [deletions](library-removals.md) of the library.
 
 ## Updates
 
@@ -47,8 +48,10 @@ database itself enforces. `schema.sql` is the definition; this page says what mu
 
 - `telegram.message_bindings` has one row per operation and chat. `retry_of` names the ended operation
   that this one replaced after a resend, and is empty otherwise. A row of the kind `question` waits for
-  the answer to a [question to the library](library-questions.md), whose id is its `operation_id`. `telegram.inbox` has one row per
-  consumed event id.
+  the answer to a [question to the library](library-questions.md), whose id is its `operation_id`. A row of
+  the kind `notice` is a further message about the capture `capture_id`, and its own `operation_id` names
+  nothing at Platform. `removed_at` says that the item was deleted.
+- `telegram.inbox` has one row per consumed event id.
 - `telegram.outbound_jobs` stores the whole payload, so text, parse mode and buttons are the same after a
   restart. `outcome_unknown` is a state of its own, apart from retryable, sent and failed work.
 - A known acknowledgement of Telegram records the job state and all its local effects (binding, message

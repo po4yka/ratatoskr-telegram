@@ -40,6 +40,8 @@ pub struct MessageBindingRecord {
     pub last_event_at: Option<i64>,
     /// Whether a terminal projection has been accepted for this binding.
     pub terminal: bool,
+    /// Whether the item was deleted from the library: one last edit says so, and nothing follows.
+    pub removed: bool,
 }
 
 /// The column tuple a binding read maps from: identity keys, the acknowledgment-gated message
@@ -55,6 +57,7 @@ pub(crate) type BindingRow = (
     Option<i64>,
     Option<i64>,
     bool,
+    bool,
 );
 
 /// The projection columns of one binding, keyed by its (operation, chat) pair. The timestamps are
@@ -67,7 +70,7 @@ macro_rules! binding_columns {
     () => {
         "id, bot_id, operation_id, chat_id, message_id, \
          last_rendered_revision, extract(epoch from last_rendered_at)::bigint, \
-         extract(epoch from last_event_at)::bigint, terminal"
+         extract(epoch from last_event_at)::bigint, terminal, removed_at is not null"
     };
 }
 pub(crate) use binding_columns;
@@ -327,5 +330,29 @@ pub(crate) fn binding_from_row(row: BindingRow) -> MessageBindingRecord {
         last_rendered_at: row.6,
         last_event_at: row.7,
         terminal: row.8,
+        removed: row.9,
     }
+}
+
+/// Bind a message that shows the item of `capture` again, and return the id that its job carries. The
+/// binding gets the message when the send is acknowledged.
+pub(crate) async fn bind_notice(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    (bot_id, chat_id): (i64, i64),
+    capture: Uuid,
+) -> Result<Uuid, PersistenceError> {
+    let notice = Uuid::now_v7();
+    sqlx::query(
+        "insert into telegram.message_bindings
+             (id, bot_id, operation_id, chat_id, kind, capture_id, terminal)
+         values ($1, $2, $1, $3, 'notice', $4, true)",
+    )
+    .bind(notice)
+    .bind(bot_id)
+    .bind(chat_id)
+    .bind(capture)
+    .execute(&mut **transaction)
+    .await
+    .map_err(PersistenceError::Query)?;
+    Ok(notice)
 }

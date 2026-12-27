@@ -322,6 +322,7 @@ async fn insert_notification_job(
     now: i64,
 ) -> Result<Uuid, PersistenceError> {
     let mut payload = notification.payload.clone();
+    let mut notice = None;
     if let Some(operation_id) = notification.operation_id {
         payload.reply_to_message_id = sqlx::query_scalar::<_, Option<i64>>(
             "select message_id from telegram.message_bindings
@@ -334,23 +335,27 @@ async fn insert_notification_job(
         .await
         .map_err(PersistenceError::Query)?
         .flatten();
+        let chat = (notification.bot_id, chat_id);
+        let bound = crate::message_bindings::bind_notice(transaction, chat, operation_id).await?;
+        notice = Some(bound);
     }
     let content_hash = payload.content_hash()?;
     let payload = payload.canonical()?;
     let id = Uuid::now_v7();
     sqlx::query(
         "insert into telegram.outbound_jobs
-             (id, bot_id, chat_id, kind, payload, content_hash, correlation_id,
+             (id, bot_id, chat_id, kind, payload, content_hash, operation_id, correlation_id,
               delivery_class, notification_id, notification_created_at,
               next_attempt_at, created_at, updated_at)
-         values ($1, $2, $3, 'send_message', $4::jsonb, $5, $6, 'notification', $7,
-                 to_timestamp($8), to_timestamp($9), to_timestamp($10), to_timestamp($10))",
+         values ($1, $2, $3, 'send_message', $4::jsonb, $5, $6, $7, 'notification', $8,
+                 to_timestamp($9), to_timestamp($10), to_timestamp($11), to_timestamp($11))",
     )
     .bind(id)
     .bind(notification.bot_id)
     .bind(chat_id)
     .bind(payload)
     .bind(content_hash)
+    .bind(notice)
     .bind(&notification.correlation_id)
     .bind(notification.notification_id)
     .bind(notification.occurred_at)

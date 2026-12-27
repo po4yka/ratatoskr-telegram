@@ -109,6 +109,13 @@ impl OutboundSender {
         if binding.last_rendered_revision >= revision {
             return self.settle(&job, DeliveryOutcome::SupersededStale).await;
         }
+        if binding.removed && binding.message_id.is_none() {
+            tracing::debug!(
+                class = "removed_message_gone",
+                "the message of a deleted item is gone, so nothing has to be said",
+            );
+            return self.settle(&job, DeliveryOutcome::SupersededStale).await;
+        }
         if let Some(message_id) = binding.message_id {
             self.deliver_and_settle(&job, WireAction::Edit { message_id })
                 .await
@@ -277,6 +284,11 @@ impl OutboundSender {
                     "class" => class.as_str(),
                 )
                 .increment(1);
+                if class == PermanentClass::MessageNotEditable {
+                    // Before the settlement: when the process stops in between, the edit comes again
+                    // and finds no message, so this message is sent once.
+                    self.answer_uneditable(job, now).await?;
+                }
                 self.settle(
                     job,
                     DeliveryOutcome::FailedPermanent {
@@ -306,6 +318,23 @@ impl OutboundSender {
                 Ok(())
             }
         }
+    }
+
+    /// Say in a new message that the item of a message is gone, when Telegram refuses to change that
+    /// message. The message of an item that is still there gets nothing.
+    async fn answer_uneditable(
+        &self,
+        job: &QueuedOutboundJob,
+        now: i64,
+    ) -> Result<(), SenderError> {
+        if let (OutboundJobKind::EditMessageText, Some(operation_id)) = (job.kind, job.operation_id)
+        {
+            let answer = crate::removals::uneditable();
+            self.database
+                .answer_uneditable(operation_id, job.chat_id, &answer, now)
+                .await?;
+        }
+        Ok(())
     }
 
     /// Settle one claimed job through persistence, which owns the dead-letter-at-bound rule.

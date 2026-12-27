@@ -195,6 +195,7 @@ async fn refuse(database: &Database, asking: &Asking<'_>, refusal: Refusal) -> P
                     asking.bot_id,
                     asking.update_id,
                     Some(&reply),
+                    None,
                     now_secs(),
                 )
                 .await

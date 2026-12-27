@@ -6,7 +6,7 @@
 mod read;
 mod summary;
 
-pub use read::{Resolved, analysis_id, read_result, unavailable};
+pub use read::{Resolved, analysis_failed, analysis_id, read_result, unavailable};
 pub use summary::{analysis_button, compose_summary, escape_html, url_button};
 
 use uuid::Uuid;

@@ -93,7 +93,7 @@ pub(crate) async fn submit(
             CaptureProjection::AlreadyBound => {}
         }
         if request.edited {
-            settle(database, request, None).await?;
+            settle(database, request, None, None).await?;
             return Ok(operation_id);
         }
         let latest = database
@@ -103,7 +103,11 @@ pub(crate) async fn submit(
         let web = context.web_base_url.as_ref();
         match resend::decide(sessions, &subject, latest, source_url.as_deref(), web).await {
             Resend::Answer(answer) => {
-                settle(database, request, Some(answer)).await?;
+                settle(database, request, Some(answer), None).await?;
+                return Ok(latest);
+            }
+            Resend::Item(item) => {
+                settle(database, request, Some(item), Some(latest)).await?;
                 return Ok(latest);
             }
             Resend::StartAgain => retry_of = Some(latest),
@@ -155,12 +159,13 @@ async fn project(
         .map_err(|_| SubmitClass::AcceptedProjectionPending)
 }
 
-/// Settle the update with an answer that stands alone: it names no operation, because the message of
-/// the operation is the one that its progress edits.
+/// Settle the update with an answer that stands alone, because the message of the operation is the one
+/// that its progress edits. `item_of` is the capture whose item the answer shows.
 async fn settle(
     database: &Database,
     request: &CaptureRequest,
     answer: Option<MessagePayload>,
+    item_of: Option<uuid::Uuid>,
 ) -> Result<(), SubmitClass> {
     let answer = answer
         .map(|payload| message(request, payload))
@@ -170,6 +175,7 @@ async fn settle(
             request.bot_id,
             request.update_id,
             answer.as_ref(),
+            item_of,
             now_secs(),
         )
         .await

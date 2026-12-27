@@ -14,6 +14,7 @@ pub mod assertion;
 pub mod assertion_key;
 mod browser_code;
 mod questions;
+mod removals;
 pub mod session;
 mod stream;
 mod tls;
@@ -21,6 +22,7 @@ mod tls;
 pub use analysis::Analysis;
 pub use browser_code::BrowserCode;
 pub use questions::{Answer, LibraryQuestion, Passage, QuestionFailure, QuestionState, Statement};
+pub use removals::RemovalPage;
 pub use session::{Clock, SessionSource};
 pub use stream::EventStream;
 
@@ -367,6 +369,7 @@ impl Client {
             message: parsed.message,
             errors: parsed.errors,
             warnings: parsed.warnings,
+            item_removed: parsed.item_removed,
             results: parsed.results,
         })
     }
@@ -579,6 +582,8 @@ pub struct OperationSnapshotView {
     pub errors: Vec<SafeLine>,
     /// Non-terminal problems.
     pub warnings: Vec<SafeLine>,
+    /// Whether the user deleted what it captured from the library.
+    pub item_removed: bool,
     /// What the operation produced so far.
     pub results: Vec<OperationResult>,
 }
@@ -766,6 +771,8 @@ struct SnapshotWire {
     errors: Vec<SafeLine>,
     #[serde(default)]
     warnings: Vec<SafeLine>,
+    #[serde(default)]
+    item_removed: bool,
     #[serde(default)]
     results: Vec<OperationResult>,
 }

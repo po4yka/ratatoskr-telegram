@@ -243,6 +243,17 @@ async fn an_entry_of_a_feed_is_suppressed_like_a_disabled_class() {
 }
 
 /// `origin` is null for what a person sent, and a word that this build does not know is no feed.
+/// The analysis was ready before the user deleted the item, and the message about it comes after.
+#[tokio::test]
+async fn an_item_that_was_deleted_since_is_not_announced() {
+    let test = person(true).await;
+    let mut removed = operation(&Value::Null);
+    removed["item_removed"] = json!(true);
+    let reader = reader_with(StatusCode::OK, StatusCode::OK, removed).await;
+    assert_eq!(deliver(&test, &reader, 1).await, TransportDisposition::Ack);
+    assert_eq!(queued(&test).await, Vec::<Value>::new());
+}
+
 #[tokio::test]
 async fn an_operation_of_another_origin_is_announced() {
     for origin in [Value::Null, json!("a_later_origin")] {

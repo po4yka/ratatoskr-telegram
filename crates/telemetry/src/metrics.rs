@@ -70,8 +70,9 @@ pub const TELEGRAM_INTERACTION_TOKEN_PRESENTATIONS_TOTAL: &str =
 /// refusals, and timeout expiry using closed dialogue-kind/outcome vocabularies.
 pub const TELEGRAM_DIALOGUE_TRANSITIONS_TOTAL: &str = "telegram_dialogue_transitions_total";
 
-/// `telegram_interaction_cleanup_rows_total{kind}` — counter. Rows expired, removed or emptied by bounded
-/// worker-owned cleanup passes, and the old attachment files they removed; no interaction identifier appears in the label set.
+/// `telegram_interaction_cleanup_rows_total{kind}` — counter. Rows expired, removed or emptied
+/// by bounded worker-owned cleanup passes, and the old attachment files they removed; no interaction
+/// identifier appears in the label set.
 pub const TELEGRAM_INTERACTION_CLEANUP_ROWS_TOTAL: &str = "telegram_interaction_cleanup_rows_total";
 
 /// `telegram_rate_limit_waits_total` — counter. One increment per authoritative Telegram `429`

@@ -297,6 +297,9 @@ Telegram stores no title or snippet in the authority row and never infers succes
 it is finished and puts the answer in that message; see
 [`specs/library-questions.md`](specs/library-questions.md).
 
+When the user deletes an item in any client, the dispatcher learns it from Platform within about a minute
+and empties the messages of the item; see [`specs/library-removals.md`](specs/library-removals.md).
+
 ## 11. Article and document flow
 
 Supported input:

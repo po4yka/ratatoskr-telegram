@@ -129,8 +129,9 @@ impl BlobStore {
 
     /// Stream `source` into the store, hashing and counting while copying, and publish the
     /// resulting [`BlobRef`]. Storing bytes that already exist converges on the same reference
-    /// without duplicating them, and [`BlobStore::sweep`] counts their age from now. When `budget` is set and the source produces more bytes than it
-    /// allows, the store aborts with [`BlobStoreError::BudgetExceeded`] and publishes nothing.
+    /// without duplicating them, and [`BlobStore::sweep`] counts their age from now. When `budget` is set
+    /// and the source produces more bytes than it allows, the store aborts with
+    /// [`BlobStoreError::BudgetExceeded`] and publishes nothing.
     ///
     /// # Errors
     ///
