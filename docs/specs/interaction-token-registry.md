@@ -39,8 +39,9 @@ The one place that gives meaning to the opaque tokens in callback buttons, `/sta
   capture and the analysis of the item, and has no dialogue. A press checks the bot, the Telegram user, the
   chat, the access of the user at that time, and that its message is one of the same capture.
 - `item_repeat` and `item_delete` are the buttons under an analysis. They can be used until they expire, 90
-  days after the last message that got them. A chat has one of each for an analysis, and every message that
-  shows the analysis carries the same ones. They are the only actions that can be used more than once,
+  days after the last message that got them. A chat has one of each for a capture and its
+  analysis, and every message of the capture that shows the analysis carries the same ones. Two addresses of
+  one page are two captures of one analysis, and each has its own buttons. They are the only actions that can be used more than once,
   because `item_delete` only asks a question, and `item_repeat` starts at most one paid call for one
   analysis ([Library actions](library-actions.md#analyse-again)).
 - `item_delete_confirm` and `item_keep` are the buttons of that question. They expire after 5 minutes. The

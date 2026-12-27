@@ -68,7 +68,7 @@ database itself enforces. `schema.sql` is the definition; this page says what mu
 - Consuming a callback token locks the dialogue and advances its expected version. When confirm and cancel
   race, one wins and the other changes nothing.
 - A token of an [item](library-actions.md) names its capture and its analysis, and no dialogue. A unique
-  index keeps one pair of buttons for an analysis in a chat.
+  index keeps one pair of buttons for a capture and its analysis in a chat.
 - A dialogue in `submitting` references the update that released it. The reference is written in the same
   transaction, and no other update can replace it. It holds no token and no credential.
 - A deep-link token names its operation and has an object payload with a source address or the facts of a

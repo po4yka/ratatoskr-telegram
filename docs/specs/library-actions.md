@@ -19,11 +19,14 @@ both; see `docs/specs/library-deletion.md` in `ratatoskr-platform`.
 - The bot reads the analysis first. When the library has a newer one, or no longer has the item, the bot
   says so and asks for nothing.
 - It then sends `POST /v1/library/items/{analysis_id}/reanalysis`. The idempotency key comes from the user,
-  the analysis and the last repeat of the item that ended in the chat, not from the press. So a repeated or
-  redelivered press asks for the same operation and never starts a second paid call.
+  the analysis and the last repeat of the item that ended in the chat, not from the press. Every capture that
+  led to the analysis counts. So a repeated or redelivered press asks for the same operation and never
+  starts a second paid call, whichever message it comes from.
 - After a repeat ends, the key changes, so the user can try again after a failure. After a success the
   library has a newer analysis, and the press asks for nothing. The bot reads the ended repeat before the
   analysis, so a repeat that ends between the two reads still gets its own key.
+- Known limit: a repeat that was started in the web client and ends between the read of the analysis and the
+  request of the bot allows a second paid call. It costs one analysis at most.
 - Platform keeps a key for 24 hours, and never starts a second repeat while one is open.
 - A new message shows how the analysis goes on, and becomes the new analysis. The message with the old one
   does not change. It is a binding of the kind `operation` whose `capture_id` names the capture, and the

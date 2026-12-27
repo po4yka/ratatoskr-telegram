@@ -57,8 +57,8 @@ impl Database {
     /// in the chat, and keep `cursor`: all of it or nothing. Returns how many messages get the edit.
     ///
     /// A message that was not sent yet is cancelled. The finished jobs lose their content, and the
-    /// address of the capture goes with its link token, and so do the tokens of the buttons. A capture that is recorded already changes
-    /// nothing.
+    /// address of the capture goes with its link token, and so do the tokens of the buttons. A capture
+    /// that is recorded already changes nothing.
     ///
     /// # Errors
     ///

@@ -37,6 +37,8 @@ const STRANGER: i64 = 900_700_602;
 const SECRET: &str = "webhook-secret-0123456789abcdef";
 const USER: &str = "018f0000-0000-7000-8000-00000000abcd";
 const CAPTURE: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0701);
+/// The capture of the same page by another address.
+const SECOND: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0703);
 const REPEAT: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0702);
 const ANALYSIS: Uuid = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0401);
 const GONE: &str = "This item is not in the library any more; send the link or the file again to \
@@ -89,10 +91,15 @@ fn router(platform: Arc<Platform>) -> Router {
         )
         .route(
             "/v1/captures",
-            post(|| async {
+            post(|body: String| async move {
+                let capture = if body.contains("utm_source") {
+                    SECOND
+                } else {
+                    CAPTURE
+                };
                 (
                     StatusCode::ACCEPTED,
-                    Json(json!({"operation_id": CAPTURE, "status": "accepted"})),
+                    Json(json!({"operation_id": capture, "status": "accepted"})),
                 )
             }),
         )
@@ -204,18 +211,22 @@ impl World {
             app: intake.router(),
             updates: Mutex::new(0),
         };
-        for _ in 0..2 {
-            world
-                .deliver(|id| {
-                    json!({"update_id": id, "message": {
-                        "message_id": 55, "date": 1_760_000_000, "from": person(OWNER),
-                        "chat": {"id": OWNER, "type": "private", "first_name": "Owner"},
-                        "text": "https://example.test/ravens"}})
-                })
-                .await;
-        }
-        world.sent(SHOWN).await;
+        world.save(55, "https://example.test/ravens", SHOWN).await;
         world
+    }
+
+    /// The owner sends a link twice, and Telegram shows the analysis as `shown`.
+    async fn save(&self, message_id: i64, link: &str, shown: i64) {
+        for _ in 0..2 {
+            self.deliver(|id| {
+                json!({"update_id": id, "message": {
+                    "message_id": message_id, "date": 1_760_000_000, "from": person(OWNER),
+                    "chat": {"id": OWNER, "type": "private", "first_name": "Owner"},
+                    "text": link}})
+            })
+            .await;
+        }
+        self.sent(shown).await;
     }
 
     async fn deliver(&self, update: impl FnOnce(i64) -> Value) {
@@ -625,4 +636,56 @@ async fn a_repeat_that_cannot_start_says_so() {
     let changes = world.platform.changes();
     assert_eq!(changes[0], changes[1], "one press has one key");
     assert_eq!(changes[1], changes[2], "a later press asks for the same");
+}
+
+/// Two addresses of one page are two captures of one item, and each message has buttons that work.
+#[tokio::test]
+async fn a_second_capture_of_the_item_has_its_own_buttons() {
+    let world = World::new().await;
+    let first = world.button("Analyse again").await;
+    world
+        .save(56, "https://example.test/ravens?utm_source=chat", 120)
+        .await;
+    let (repeat, delete) = (
+        world.button("Analyse again").await,
+        world.button("Delete…").await,
+    );
+
+    world.press(120, &repeat).await;
+    assert!(world.text().await.contains("Analysing again"));
+    // The key belongs to the analysis, whichever message is pressed, and a repeat that ended counts for
+    // both messages.
+    world.press(SHOWN, &first).await;
+    let ended = world
+        .db
+        .database
+        .mark_terminal(REPEAT, OWNER, 1_800_000_000);
+    ended.await.unwrap();
+    world.press(SHOWN, &first).await;
+    world.press(120, &repeat).await;
+    let changes = world.platform.changes();
+    assert_eq!(changes[0], changes[1]);
+    assert_ne!(changes[1], changes[2]);
+    assert_eq!(changes[2], changes[3]);
+
+    world.press(120, &delete).await;
+    assert!(world.text().await.contains("Ravens"));
+
+    // Platform lists both captures of a deleted item.
+    let last = MessagePayload::text("Deleted");
+    let edited = world
+        .db
+        .database
+        .record_removals(OWNER, &[CAPTURE, SECOND], None, &last, 1_900_000_000)
+        .await;
+    assert!(edited.unwrap() >= 2);
+    let left: i64 = sqlx::query_scalar("select count(*) from telegram.interaction_tokens")
+        .fetch_one(world.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    for (message_id, data) in [(SHOWN, &first), (120, &repeat)] {
+        world.press(message_id, data).await;
+        assert_eq!(world.text().await, GONE);
+    }
 }
