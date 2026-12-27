@@ -31,6 +31,19 @@ and what the sender reads for every other attachment.
   gets one static reply that the attachment could not be read and should be sent again. The update
   settles `failed`, and no submission names a blob that was not stored.
 
+## Removal of old files
+
+- The webhook removes a stored file 8 days after it was last stored, and the record beside it. It looks
+  at start and once a day. A rest of a broken download in `staging` goes the same way.
+- The extractor copies the bytes while the capture runs. A command that waits on the bus is dropped
+  after 7 days, so no command reads a file that is gone.
+- Storing the same bytes again starts the 8 days again, and it writes a missing record.
+- Storing and removing exclude each other through the file `lock` in the root of the store.
+- Nothing else reads the bytes. The deep link of a capture names the media type and the length from the
+  intent record, a resend asks Platform for the state, and a new capture downloads the file again.
+- A file that cannot be removed does not keep the others. The error is logged with the class
+  `attachment_sweep_failed`, and the next pass tries again.
+
 ## Submission
 
 - A stored PDF goes to `POST /v1/captures/blobs` with the `BlobRef` in the `blob` member and no URL. A URL
@@ -59,7 +72,8 @@ and what the sender reads for every other attachment.
   reply.
 - No reply holds text from the failure, the request or Platform's answer.
 
-Tests: `services/webhook/tests/capture_attachments/mod.rs`,
+Tests: `crates/blob-store/tests/sweep.rs`, `services/webhook/tests/interaction_cleanup.rs`,
+`services/webhook/tests/capture_attachments/mod.rs`,
 `services/webhook/tests/capture_failures/mod.rs`,
 `services/webhook/tests/capture_submission/mod.rs`, `crates/platform-api/tests/client.rs`,
 `crates/bot-api/tests/client.rs`.

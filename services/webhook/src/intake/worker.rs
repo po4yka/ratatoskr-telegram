@@ -42,6 +42,11 @@ const TERMINAL_DIALOGUE_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
 /// How long the content of a finished message stays in the queue.
 const FINISHED_MESSAGE_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
 
+const ATTACHMENT_SWEEP_INTERVAL: Duration = Duration::from_hours(24);
+/// How long a stored attachment stays. The extractor copies it while the capture runs, and a command
+/// that waits is gone from the bus after seven days.
+const ATTACHMENT_RETENTION: Duration = Duration::from_hours(8 * 24);
+
 /// Everything the capture arm needs, built once at startup and shared across claims.
 #[derive(Clone)]
 pub struct CaptureContext {
@@ -100,6 +105,7 @@ pub async fn run_worker(
 ) {
     run_interaction_cleanup(&database).await;
     let mut next_cleanup = tokio::time::Instant::now() + INTERACTION_CLEANUP_INTERVAL;
+    let mut next_sweep = tokio::time::Instant::now();
     while !*shutdown.borrow() {
         let monotonic_now = tokio::time::Instant::now();
         if monotonic_now >= next_cleanup {
@@ -110,6 +116,10 @@ pub async fn run_worker(
         }
         if let Some(context) = &capture_context {
             login::delete_expired(context).await;
+            if monotonic_now >= next_sweep {
+                sweep_attachments(&context.blobs).await;
+                next_sweep = monotonic_now + ATTACHMENT_SWEEP_INTERVAL;
+            }
         }
         match database.claim_update().await {
             Ok(Some(pending)) => match serde_json::from_str(&pending.payload) {
@@ -164,6 +174,25 @@ pub async fn run_worker(
     // The listener stays open through the drain window, and a closed queue would make it answer 503.
     // Each hint is dropped: the admitted row waits in the database for the next process.
     while receiver.recv().await.is_some() {}
+}
+
+/// Remove the attachments that no capture reads any more.
+async fn sweep_attachments(blobs: &BlobStore) {
+    let Some(before) = std::time::SystemTime::now().checked_sub(ATTACHMENT_RETENTION) else {
+        return;
+    };
+    match blobs.sweep(before).await {
+        Ok(removed) => metrics::counter!(
+            TELEGRAM_INTERACTION_CLEANUP_ROWS_TOTAL,
+            "kind" => "attachment_files_deleted",
+        )
+        .increment(removed),
+        Err(error) => tracing::error!(
+            error = %error,
+            class = "attachment_sweep_failed",
+            "old attachments could not be removed",
+        ),
+    }
 }
 
 async fn run_interaction_cleanup(database: &Database) {

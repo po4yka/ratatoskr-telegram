@@ -9,6 +9,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use ratatoskr_identifiers::{
     BlobOwner, BlobRef, ContentDigest, DigestAlgorithm, DigestHex, MediaType,
@@ -38,6 +39,42 @@ pub enum BlobStoreError {
         /// The configured ceiling that was crossed.
         limit: u64,
     },
+}
+
+impl From<io::Error> for BlobStoreError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(Arc::new(error))
+    }
+}
+
+/// Runs file work that can wait for the lock outside the async threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<T, BlobStoreError> {
+    Ok(tokio::task::spawn_blocking(work)
+        .await
+        .map_err(io::Error::other)??)
+}
+
+/// Removes the files of one directory that were last written before `before`. A file that stays because
+/// it cannot be removed leaves its error in `failure`.
+fn remove_old_files(
+    directory: &Path,
+    before: SystemTime,
+    failure: &mut Option<io::Error>,
+) -> io::Result<u64> {
+    let mut removed = 0;
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        if entry.metadata()?.modified()? >= before {
+            continue;
+        }
+        match std::fs::remove_file(entry.path()) {
+            Ok(()) => removed += 1,
+            Err(error) => *failure = Some(error),
+        }
+    }
+    Ok(removed)
 }
 
 /// One stored artifact's ownership facts, kept beside the bytes so verification can check owner,
@@ -92,7 +129,7 @@ impl BlobStore {
 
     /// Stream `source` into the store, hashing and counting while copying, and publish the
     /// resulting [`BlobRef`]. Storing bytes that already exist converges on the same reference
-    /// without duplicating them. When `budget` is set and the source produces more bytes than it
+    /// without duplicating them, and [`BlobStore::sweep`] counts their age from now. When `budget` is set and the source produces more bytes than it
     /// allows, the store aborts with [`BlobStoreError::BudgetExceeded`] and publishes nothing.
     ///
     /// # Errors
@@ -158,33 +195,14 @@ impl BlobStore {
         let Some(final_path) = self.content_path(&hex) else {
             return Err(BlobStoreError::Mismatch("digest hex has no split point"));
         };
-        if final_path.exists() {
-            let _ = tokio::fs::remove_file(&staging).await;
-        } else {
-            if let Some(parent) = final_path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|error| BlobStoreError::Io(Arc::new(error)))?;
-            }
-            // Hard-link keeps staging and content cheaply on one device; rename is the fallback.
-            // Either way both names stay inside this store's own tree.
-            if tokio::fs::hard_link(&staging, &final_path).await.is_ok() {
-                let _ = tokio::fs::remove_file(&staging).await;
-            } else {
-                tokio::fs::rename(&staging, &final_path)
-                    .await
-                    .map_err(|error| BlobStoreError::Io(Arc::new(error)))?;
-            }
-            let meta = StoreMeta {
-                owner_service: self.owner.as_str().to_owned(),
-                media_type: media_type.as_str().to_owned(),
-                length_bytes: total,
-            };
-            let meta_bytes = serde_json::to_vec(&meta)
-                .map_err(|error| BlobStoreError::Io(Arc::new(io::Error::other(error))))?;
-            tokio::fs::write(Self::meta_path(&final_path), meta_bytes)
-                .await
-                .map_err(|error| BlobStoreError::Io(Arc::new(error)))?;
-        }
+        let meta = StoreMeta {
+            owner_service: self.owner.as_str().to_owned(),
+            media_type: media_type.as_str().to_owned(),
+            length_bytes: total,
+        };
+        let meta = serde_json::to_vec(&meta).map_err(io::Error::other)?;
+        let store = self.clone();
+        blocking(move || store.publish(&staging, &final_path, &meta)).await?;
 
         Ok(BlobRef {
             owner_service: self.owner.clone(),
@@ -196,6 +214,64 @@ impl BlobStore {
             media_type: media_type.clone(),
             length_bytes: total,
         })
+    }
+
+    /// Gives finished bytes their content name, or renews the age of the copy that is there already.
+    fn publish(&self, staging: &Path, content: &Path, meta: &[u8]) -> io::Result<()> {
+        let _lock = self.lock()?;
+        if content.exists() {
+            std::fs::File::open(content)?.set_modified(SystemTime::now())?;
+            let _ = std::fs::remove_file(staging);
+        } else {
+            if let Some(parent) = content.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            // Both names are inside this store's own tree, so they are on one device.
+            std::fs::rename(staging, content)?;
+        }
+        let meta_path = Self::meta_path(content);
+        if meta_path.exists() {
+            std::fs::File::open(meta_path)?.set_modified(SystemTime::now())
+        } else {
+            std::fs::write(meta_path, meta)
+        }
+    }
+
+    /// One process stores or sweeps at a time. The lock ends with the returned file.
+    fn lock(&self) -> io::Result<std::fs::File> {
+        let file = std::fs::File::create(self.root.join("lock"))?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    /// Remove every file that was last stored before `before`, and every rest of a download that
+    /// broke before it. Returns how many files are gone.
+    ///
+    /// # Errors
+    ///
+    /// Filesystem failures. A file that cannot be removed does not keep the others.
+    pub async fn sweep(&self, before: SystemTime) -> Result<u64, BlobStoreError> {
+        let store = self.clone();
+        blocking(move || {
+            let _lock = store.lock()?;
+            let mut directories = vec![Self::staging_dir(&store.root)];
+            match std::fs::read_dir(store.root.join("sha256")) {
+                Ok(prefixes) => {
+                    for prefix in prefixes {
+                        directories.push(prefix?.path());
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+            let mut removed = 0;
+            let mut failure = None;
+            for directory in directories {
+                removed += remove_old_files(&directory, before, &mut failure)?;
+            }
+            failure.map_or(Ok(removed), Err)
+        })
+        .await
     }
 
     /// Verify that the store holds exactly what `blob` claims: ownership facts from the sidecar

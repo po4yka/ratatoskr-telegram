@@ -2,7 +2,9 @@
 
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
 
-use ratatoskr_telegram_webhook::intake;
+use ratatoskr_identifiers::MediaType;
+use ratatoskr_telegram_blob_store::BlobStore;
+use ratatoskr_telegram_webhook::intake::{self, CaptureContext};
 use telegram_persistence::dialogues::{
     DialogueLifecycle, DialogueScope, GitHubRepositoryDialogue, NewGitHubDialogue,
 };
@@ -67,6 +69,52 @@ async fn worker_runs_cleanup_on_startup() {
         .expect("expired dialogue retained");
     assert_eq!(dialogue.lifecycle, DialogueLifecycle::Expired);
     assert_eq!(dialogue.version, 1);
+}
+
+/// A context for a worker that calls neither Platform nor the Bot API.
+fn capture_context(blobs: BlobStore) -> CaptureContext {
+    let nowhere = "http://127.0.0.1:9/".parse().expect("address");
+    let timeout = std::time::Duration::from_secs(1);
+    let platform = platform_api::Client::new(&nowhere, timeout).expect("Platform client");
+    let issuer =
+        platform_api::assertion::AssertionIssuer::from_seed(&[7; 32], "audience").expect("issuer");
+    let clock = Box::new(platform_api::session::SystemClock);
+    let sessions = platform_api::session::SessionSource::new(platform, issuer, clock);
+    let bot = bot_api::Client::new(&"synthetic-bot-token".into(), &nowhere, timeout)
+        .expect("Bot API client");
+    CaptureContext::new(std::sync::Arc::new(sessions), bot, blobs, 1024)
+}
+
+/// The attachments of the last days stay, because their captures can still read them.
+#[tokio::test]
+async fn worker_removes_old_attachments() {
+    let test = TestDatabase::create().await.expect("database");
+    let root = tempfile::tempdir().expect("blob root");
+    let blobs = BlobStore::open(root.path()).expect("blob store");
+    let pdf = MediaType::parse("application/pdf").expect("media type");
+    let mut stored = Vec::new();
+    for bytes in [b"an old attachment", b"a new attachment."] {
+        let mut source = std::io::Cursor::new(bytes);
+        stored.push(blobs.store(&pdf, &mut source, None).await.expect("stored"));
+    }
+    let hex = stored[0].digest.hex.as_str();
+    let (prefix, rest) = hex.split_at_checked(2).expect("digest");
+    let old = root.path().join("sha256").join(prefix).join(rest);
+    for path in [old.with_extension("meta"), old] {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(std::time::SystemTime::UNIX_EPOCH))
+            .expect("old file");
+    }
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    drop(sender);
+
+    let context = Some(capture_context(blobs.clone()));
+    intake::run_worker(test.database.clone(), receiver, context, never_stopped()).await;
+
+    assert!(blobs.verify(&stored[0]).is_err());
+    blobs.verify(&stored[1]).expect("the new attachment stays");
 }
 
 /// Seven days after its end a message is only a row without content.
