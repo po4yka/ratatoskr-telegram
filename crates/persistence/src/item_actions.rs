@@ -137,8 +137,8 @@ impl Database {
         )
     }
 
-    /// The buttons for a message that shows `analysis_id`. Every message of a chat gets the same ones for
-    /// the same analysis. `None` when the person has no such private chat.
+    /// The buttons for a message that shows `analysis_id`. Every message of a capture gets the same ones
+    /// for the same analysis. `None` when the person has no such private chat.
     ///
     /// # Errors
     ///
@@ -164,7 +164,7 @@ impl Database {
                and (owner.chat_id = $3
                     or $3 is null and 1 = (select count(*) from telegram.private_chat_bindings
                                            where telegram_user_id = $2))
-             on conflict (bot_id, chat_id, telegram_user_id, analysis_id, action)
+             on conflict (bot_id, chat_id, telegram_user_id, analysis_id, operation_id, action)
                  where action in ('item_repeat', 'item_delete')
              do update set expires_at = greatest(interaction_tokens.expires_at, excluded.expires_at)
              returning action, token",
@@ -278,7 +278,8 @@ impl Database {
         .map_err(PersistenceError::Query)
     }
 
-    /// The last repeat of the item of `press` that ended, as far as the chat knows.
+    /// The last repeat of the item of `press` that ended, as far as the chat knows. Every capture that led
+    /// to the analysis counts.
     ///
     /// # Errors
     ///
@@ -289,12 +290,16 @@ impl Database {
     ) -> Result<Option<Uuid>, PersistenceError> {
         sqlx::query_scalar(
             "select operation_id from telegram.message_bindings
-             where bot_id = $1 and chat_id = $2 and capture_id = $3 and kind = 'operation' and terminal
+             where bot_id = $1 and chat_id = $2 and kind = 'operation' and terminal
+               and capture_id in (select operation_id from telegram.interaction_tokens
+                                  where bot_id = $1 and chat_id = $2 and telegram_user_id = $3
+                                    and analysis_id = $4 and action in ('item_repeat', 'item_delete'))
              order by id desc limit 1",
         )
         .bind(press.scope.0)
         .bind(press.scope.2)
-        .bind(press.capture)
+        .bind(press.scope.1)
+        .bind(press.analysis_id)
         .fetch_optional(self.pool())
         .await
         .map_err(PersistenceError::Query)

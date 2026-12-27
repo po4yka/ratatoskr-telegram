@@ -534,9 +534,10 @@ create index interaction_tokens_consumed_idx
     on telegram.interaction_tokens (consumed_at)
     where consumed_at is not null;
 
--- One pair of buttons for an analysis in a chat, whatever number of messages shows it.
+-- One pair of buttons for a capture and its analysis in a chat, whatever number of messages shows it. Two
+-- captures can lead to one analysis.
 create unique index interaction_tokens_item_button_idx
-    on telegram.interaction_tokens (bot_id, chat_id, telegram_user_id, analysis_id, action)
+    on telegram.interaction_tokens (bot_id, chat_id, telegram_user_id, analysis_id, operation_id, action)
     where action in ('item_repeat', 'item_delete');
 
 create index interaction_tokens_cleanup_idx
