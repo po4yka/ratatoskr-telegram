@@ -163,6 +163,51 @@ async fn a_resend_of_a_capture_without_an_analysis_says_that_it_is_saved() {
     }
 }
 
+/// The user deleted the item, or its analysis failed for good. An analysis that only waits still comes.
+#[tokio::test]
+async fn a_resend_of_a_deleted_or_failed_item_starts_again() {
+    let (fixture, state) = ledger_fixture().await;
+    let first = answers(&fixture, 11_061, message_update(11_061, LINK)).await;
+    let results = json!([{"result_kind": "content.document", "target": "document:1"}]);
+    let warned = |code: &str| {
+        let mut warned = operation("partially_succeeded", &results);
+        warned["warnings"] = json!([{"code": code, "message": "No analysis."}]);
+        warned
+    };
+    set(&state, 0, warned("knowledge.analysis.deferred"));
+    let shown = answers(&fixture, 11_062, message_update(11_062, LINK)).await;
+    assert_eq!(shown, [SAVED]);
+
+    let mut removed = operation("succeeded", &results);
+    removed["item_removed"] = json!(true);
+    set(&state, 0, removed);
+    let shown = answers(&fixture, 11_063, message_update(11_063, LINK)).await;
+    assert_eq!(shown, first);
+    set(&state, 1, warned("knowledge.analysis.invalid_output"));
+    let shown = answers(&fixture, 11_064, message_update(11_064, LINK)).await;
+    assert_eq!(shown, first);
+    assert_eq!(distinct_keys(&state), 3);
+}
+
+/// The analysis that a resend shows again is a message of the item too.
+#[tokio::test]
+async fn a_summary_that_is_shown_again_belongs_to_its_capture() {
+    let (fixture, state) = ledger_fixture().await;
+    answers(&fixture, 11_071, message_update(11_071, LINK)).await;
+    let results =
+        json!([{"result_kind": "knowledge.analysis", "target": format!("analysis:{ANALYSIS_ID}")}]);
+    set(&state, 0, operation("succeeded", &results));
+    answers(&fixture, 11_072, message_update(11_072, LINK)).await;
+    let capture: String = sqlx::query_scalar(
+        "select capture_id::text from telegram.message_bindings binding
+         join telegram.outbound_jobs job using (operation_id) where binding.kind = 'notice'",
+    )
+    .fetch_one(fixture.database.pool())
+    .await
+    .expect("the binding of the summary");
+    assert_eq!(capture, capture_submission::ledger_operation_id(0));
+}
+
 #[tokio::test]
 async fn an_analysis_that_cannot_be_read_now_still_has_its_button() {
     let (fixture, state) = ledger_fixture().await;

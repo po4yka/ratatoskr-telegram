@@ -546,10 +546,10 @@ fn operation_id(notification: &NotificationRaised) -> Option<uuid::Uuid> {
     reference.strip_prefix("operation:")?.parse().ok()
 }
 
-/// Whether a ready analysis belongs to an entry of a feed: the daily summary names those, so none gets
-/// a message of its own. `Err` asks for a later delivery. When Platform cannot say it to the end, the
+/// Whether nobody wants to hear about a ready analysis: the daily summary names the entries of the
+/// feeds, and an item that was deleted since has nothing to show. `Err` asks for a later delivery. When Platform cannot say it to the end, the
 /// answer is no, because one message too many is better than one that is lost.
-async fn belongs_to_feed(
+async fn is_unwanted(
     database: &Database,
     reader: Option<&AnalysisReader>,
     notification: &NotificationRaised,
@@ -565,7 +565,8 @@ async fn belongs_to_feed(
     };
     let read = reader.sessions.operation(&subject, operation_id);
     match bounded(read).await {
-        Ok(operation) => Ok(operation.origin.as_deref() == Some(OperationSnapshotView::FEED)),
+        Ok(operation) => Ok(operation.item_removed
+            || operation.origin.as_deref() == Some(OperationSnapshotView::FEED)),
         Err(platform_api::PlatformError::NotFound) => Ok(false),
         Err(error) => {
             tracing::warn!(
@@ -604,15 +605,14 @@ async fn bounded<T>(
 }
 
 /// What the message says: the analysis itself when the notification announces one that its recipient
-/// can read, and the text of the notification otherwise. `None` is an entry of a feed, which gets no
-/// message. `Err` asks for a later delivery.
+/// can read, and the text of the notification otherwise. `None` is one that gets no message. `Err` asks for a later delivery.
 async fn announce(
     database: &Database,
     reader: Option<&AnalysisReader>,
     notification: &NotificationRaised,
     attempt: i64,
 ) -> Result<Option<MessagePayload>, TransportDisposition> {
-    if belongs_to_feed(database, reader, notification, attempt).await? {
+    if is_unwanted(database, reader, notification, attempt).await? {
         return Ok(None);
     }
     let mut plain = render_notification(notification);

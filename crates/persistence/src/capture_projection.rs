@@ -93,7 +93,8 @@ impl Database {
     }
 
     /// Settle one claimed update as processed and, in the same transaction, queue its `answer`.
-    /// When another worker settled the update, nothing is queued.
+    /// When another worker settled the update, nothing is queued. `capture` is the capture whose item
+    /// the answer shows, so that a deletion of the item reaches the answer too.
     ///
     /// # Errors
     ///
@@ -103,6 +104,7 @@ impl Database {
         bot_id: i64,
         update_id: i64,
         answer: Option<&NewOutboundJob>,
+        capture: Option<Uuid>,
         now: i64,
     ) -> Result<(), PersistenceError> {
         let mut transaction = self.pool().begin().await.map_err(PersistenceError::Query)?;
@@ -110,7 +112,14 @@ impl Database {
             return Ok(());
         }
         if let Some(answer) = answer {
-            crate::outbound_jobs::insert_outbound_job(&mut transaction, answer, now).await?;
+            let mut answer = answer.clone();
+            if let Some(capture) = capture {
+                let chat = (answer.bot_id, answer.chat_id);
+                let notice =
+                    crate::message_bindings::bind_notice(&mut transaction, chat, capture).await?;
+                answer.operation_id = Some(notice);
+            }
+            crate::outbound_jobs::insert_outbound_job(&mut transaction, &answer, now).await?;
         }
         transaction.commit().await.map_err(PersistenceError::Query)
     }

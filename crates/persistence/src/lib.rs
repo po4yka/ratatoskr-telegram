@@ -25,6 +25,7 @@ mod outbound_acknowledgements;
 pub mod outbound_jobs;
 pub mod projection_accept;
 pub mod questions;
+pub mod removals;
 pub mod updates;
 
 pub use bindings::{AccessState, ChatRecord, IdentityProfile, IdentityRecord};

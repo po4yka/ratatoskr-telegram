@@ -59,7 +59,7 @@ pub enum AcceptOutcome {
     /// This exact envelope was already consumed.
     Duplicate,
     /// The binding is already terminal; the event arrived after the end. Also a late result whose
-    /// binding is not terminal, which has nothing to complete.
+    /// binding is not terminal, which has nothing to complete, and any event of a deleted item.
     PostTerminal,
     /// The event is older than the newest accepted one.
     Stale,
@@ -100,7 +100,7 @@ impl Database {
 
         // 3-4. Terminal and staleness guards. Both keep the inbox evidence committed: the
         // envelope was seen and judged, and a redelivery must short-circuit.
-        if binding.terminal != event.late_result {
+        if binding.removed || binding.terminal != event.late_result {
             transaction
                 .commit()
                 .await
@@ -198,7 +198,7 @@ async fn lock_binding(
 /// renders, so the watermark is the highest revision ever enqueued for this binding — superseded
 /// rows included, they still hold theirs — floored at the delivered watermark so history pruning
 /// can never make a new assignment regress.
-async fn next_revision(
+pub(crate) async fn next_revision(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     binding: &MessageBindingRecord,
 ) -> Result<i64, PersistenceError> {

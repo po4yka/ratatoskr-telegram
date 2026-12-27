@@ -88,11 +88,14 @@ and [Operation projection](operation-projection.md) the rules for each edit.
 | The operation has not ended | "Already being worked on", and that the earlier message shows the progress |
 | It ended with an analysis | The analysis, with the text and the button of the [result](#result-of-a-capture) |
 | It ended with an analysis that Platform cannot return now | "Already saved", that the analysis cannot be shown right now, and its button |
-| It ended with a result, without an analysis that the user can read | "Already saved" |
-| It failed or was cancelled | A new operation with its own acknowledgement, followed as usual |
+| It ended with a result, without an analysis that the user can read, or with one that comes later | "Already saved" |
+| It failed or was cancelled, its analysis failed for good, or the user deleted its item | A new operation with its own acknowledgement, followed as usual |
 | The state cannot be read | "Already sent to Ratatoskr", and the advice to send it again in a few minutes |
 
-- An answer names no operation, so the earlier message stays the one that the progress edits.
+- The analysis fails for good when Platform reports a `knowledge.analysis.*` warning other than
+  `knowledge.analysis.deferred` and no analysis. The new operation is a new paid call.
+- The earlier message stays the one that the progress edits. An answer that shows the analysis remembers
+  its capture, so a [deletion](library-removals.md) of the item reaches the answer too.
 - The answer and the settlement of the update are one transaction. A redelivery, or a retry after a
   restart, sends nothing twice. An attempt that Platform accepted before a restart is reached again,
   because its key depends only on the input and the ended operation.

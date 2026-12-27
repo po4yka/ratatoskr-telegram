@@ -153,22 +153,27 @@ comment on table telegram.updates is
 -- A row of the kind `question` waits for the answer to a question to the library in the same way.
 -- Its `operation_id` is the id of the question, `created_at` is when it was asked, and the dispatcher
 -- reads Platform until the question is finished; no operation event reaches it.
+-- A row of the kind `notice` is a message of its own that shows the item of a capture again. Its
+-- `operation_id` is minted here and names nothing at Platform, and `capture_id` is the capture.
 create table telegram.message_bindings (
     id                     uuid        not null primary key,
     bot_id                 bigint      not null,
     operation_id           uuid        not null,
     chat_id                bigint      not null,
     kind                   text        not null default 'operation'
-                           check (kind in ('operation', 'question')),
+                           check (kind in ('operation', 'question', 'notice')),
+    capture_id             uuid,
     message_id             bigint,
     last_rendered_revision bigint      not null default 0,
     last_rendered_at       timestamptz,
     last_event_at          timestamptz,
     terminal               boolean     not null default false,
     retry_of               uuid,
+    removed_at             timestamptz,
     created_at             timestamptz not null default now(),
     updated_at             timestamptz not null default now(),
-    unique (operation_id, chat_id)
+    unique (operation_id, chat_id),
+    check ((kind = 'notice') = (capture_id is not null))
 );
 
 comment on table telegram.message_bindings is
@@ -179,12 +184,19 @@ comment on table telegram.message_bindings is
 create index message_bindings_retry_idx on telegram.message_bindings (retry_of, chat_id)
     where retry_of is not null;
 
+create index message_bindings_capture_idx on telegram.message_bindings (capture_id, chat_id)
+    where capture_id is not null;
+
 create index message_bindings_open_question_idx on telegram.message_bindings (created_at)
     where kind = 'question' and not terminal;
 
 comment on column telegram.message_bindings.kind is
     'operation, or question: then operation_id is the id of a question to the library, and the '
-    'message waits for its answer.';
+    'message waits for its answer. Or notice: a further message about the capture capture_id.';
+
+comment on column telegram.message_bindings.removed_at is
+    'When this service learned that the item was deleted from the library. The message then gets one '
+    'last edit, and nothing else changes it.';
 
 comment on column telegram.message_bindings.retry_of is
     'The ended operation that this one replaced, when the same input was sent again after a failure '
@@ -297,6 +309,7 @@ create table telegram.private_chat_bindings (
     telegram_user_id bigint      not null references telegram.identities(telegram_user_id),
     chat_id          bigint      not null references telegram.chats(chat_id),
     bound_at         timestamptz not null,
+    removals_cursor  text,
     primary key (telegram_user_id, chat_id),
     unique (chat_id)
 );
@@ -304,6 +317,10 @@ create table telegram.private_chat_bindings (
 comment on table telegram.private_chat_bindings is
     'Explicit admitted actor-to-private-chat delivery authority; numeric id equality is never '
     'authorization.';
+
+comment on column telegram.private_chat_bindings.removals_cursor is
+    'The place in the list of deleted items of Platform up to which the messages of the chat are '
+    'done.';
 
 -- One global Telegram notification policy per explicit private-chat binding. `inherit` accepts a
 -- producer quiet-hours hint, `custom` uses the two local minute offsets, and `disabled` has no

@@ -47,6 +47,7 @@ according to the preferences that the recipient set with `/settings`.
   is `suppressed`, whatever the preferences say, when its `operation_ref` names an operation whose
   `origin` is `feed` in `GET /v1/operations/{operation_id}` of Platform. The dispatcher reads the
   operation with the session of the recipient, before it reads the analysis.
+- It is `suppressed` too when that operation has `item_removed`, because the user deleted the item.
 - An operation that Platform does not know, or with another origin, is no entry of a feed. When Platform
   cannot answer, the message is redelivered as for the analysis below, and the fifth delivery sends it
   rather than lose it.
@@ -73,7 +74,8 @@ according to the preferences that the recipient set with `/settings`.
   title and the detail, with the button to the page of the analysis when the web address is configured.
   One read, of the operation or of the analysis, takes at most 20 seconds.
 - A message that names an operation in `operation_ref` answers the message of that operation in the same
-  chat. Without such a message, or after the person deleted it, it stands alone.
+  chat. Without such a message, or after the person deleted it, it stands alone. A
+  [deletion of the item](library-removals.md) changes the notification too.
 - A raw domain payload, credential, provider error, username, URL with a secret or trace is never
   rendered or logged.
 

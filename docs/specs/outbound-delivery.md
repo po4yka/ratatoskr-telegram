@@ -23,12 +23,14 @@ with bounded retries and an honest state when the result is unknown.
 | `superseded` | A newer revision made the edit pointless |
 | `failed_permanent` | Will not be delivered |
 | `outcome_unknown` | Telegram may have applied a send |
-| `planned`, `cancelled` | Reserved; no code sets them today |
+| `cancelled` | A message about an item that was [deleted](library-removals.md) before the send |
+| `planned` | Reserved; no code sets it today |
 
 - 7 days after its last change, a job that is `sent`, `superseded`, `failed_permanent`,
   `outcome_unknown` or `cancelled` loses its content: the cleanup of the webhook, once a minute and at
   most 100 jobs at a time, sets the payload to `{}`. The row stays with its ids, state and content hash,
-  because a notification decision and a recovery can reference it. No claim takes such a job.
+  because a notification decision and a recovery can reference it. No claim takes such a job. The jobs of a
+  [deleted item](library-removals.md) lose their content at once.
 
 ## Order and priority
 
@@ -80,7 +82,7 @@ with bounded retries and an honest state when the result is unknown.
 - An acknowledged send with an operation reference stores the returned message id in its binding. An
   unacknowledged attempt never records a message id.
 - When Telegram says that the message is gone or cannot be edited, the binding forgets it. The next
-  revision sends a fresh message.
+  revision sends a fresh message, except for a [deleted item](library-removals.md).
 
 ## Restart and shutdown
 

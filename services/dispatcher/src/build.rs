@@ -9,7 +9,9 @@
 //! - **the consumer** accepts operation events pushed into a bounded feed channel
 //!   ([`PROJECTION_FEED_CAPACITY`]) through [`DispatcherRuntime::projection_feed`];
 //! - **the question watcher** reads the questions to the library that wait for an answer
-//!   ([`crate::questions::QuestionWatcher`]).
+//!   ([`crate::questions::QuestionWatcher`]);
+//! - **the removal watcher** learns which items were deleted from the library, and says so in their
+//!   messages ([`crate::removals::RemovalWatcher`]).
 //!
 //! The feed is the transport seam (design D6). Shutdown closes admission, drains accepted events,
 //! and joins every task before the database and telemetry are closed.
@@ -241,11 +243,17 @@ pub fn spawn_runtime_with(
         let watcher = crate::questions::QuestionWatcher::new(
             database.clone(),
             Arc::clone(&sessions),
-            clock,
+            Arc::clone(&clock),
             web_base_url,
         );
         background.spawn(
             "question_watcher",
+            watcher.run_until_shutdown(shutdown.clone()),
+        );
+        let watcher =
+            crate::removals::RemovalWatcher::new(database.clone(), Arc::clone(&sessions), clock);
+        background.spawn(
+            "removal_watcher",
             watcher.run_until_shutdown(shutdown.clone()),
         );
         let follower =

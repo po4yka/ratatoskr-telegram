@@ -15,7 +15,7 @@ back, no storm of edits, and one final render. The follower that reads the strea
 |---|---|---|
 | 1 | The event id was already consumed | `duplicate` |
 | 2 | The operation has no binding | `unbound` |
-| 3 | The binding is already terminal | `post_terminal` |
+| 3 | The binding is already terminal, or its item was deleted from the library | `post_terminal` |
 | 4 | `occurred_at` is older than the newest accepted event | `stale` |
 | 5 | The next revision is assigned | `recorded` |
 
@@ -44,6 +44,7 @@ back, no storm of edits, and one final render. The follower that reads the strea
 - One event may still change a terminal message: the late result of the same capture, which the follower
   brings when Platform could not give it at the end ([Article capture](article-capture.md)). It needs a
   terminal binding, takes the next revision, supersedes an edit that still waits, and moves no watermark.
+- A [deletion of the item](library-removals.md) makes the last edit of all.
 
 ## Rendering
 

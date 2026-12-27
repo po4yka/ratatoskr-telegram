@@ -16,10 +16,12 @@ const UNKNOWN: &str = "<b>Already sent to Ratatoskr</b>\nIts state is not availa
 
 /// What a resend leads to.
 pub(crate) enum Resend {
-    /// The earlier operation ended without a result, so a new one may start.
+    /// The earlier operation left nothing that the user can still get, so a new one may start.
     StartAgain,
     /// The earlier operation stands, and this message says what it has become.
     Answer(MessagePayload),
+    /// The earlier operation stands, and this message shows its item.
+    Item(MessagePayload),
 }
 
 /// Read what `operation_id` has become for `owner`, whose access the worker has just checked.
@@ -44,6 +46,10 @@ pub(crate) async fn decide(
             return Resend::Answer(html(UNKNOWN));
         }
     };
+    // The user deleted the item. Nobody else knows that a sent link is meant to bring it back.
+    if operation.item_removed || capture_result::analysis_failed(&operation) {
+        return Resend::StartAgain;
+    }
     let partially = match operation.status {
         OperationStatus::Accepted | OperationStatus::Queued | OperationStatus::Running => {
             return Resend::Answer(html(IN_PROGRESS));
@@ -54,17 +60,19 @@ pub(crate) async fn decide(
     };
     let (Resolved::Settled(result) | Resolved::Unavailable(result)) =
         read_result(sessions, owner, &operation, partially).await;
-    Resend::Answer(match result {
-        CaptureResult::Analysis(analysis) => compose_summary(&analysis, source_url, web_base_url),
-        CaptureResult::AnalysisUnread(analysis_id) => MessagePayload {
+    match result {
+        CaptureResult::Analysis(analysis) => {
+            Resend::Item(compose_summary(&analysis, source_url, web_base_url))
+        }
+        CaptureResult::AnalysisUnread(analysis_id) => Resend::Item(MessagePayload {
             reply_markup: web_base_url.map(|web| analysis_button(web, analysis_id)),
             ..html(UNREAD_ANALYSIS)
-        },
+        }),
         CaptureResult::Unstated
         | CaptureResult::AnalysisDeferred
         | CaptureResult::TextOnly
-        | CaptureResult::PostOnly => html(SAVED),
-    })
+        | CaptureResult::PostOnly => Resend::Answer(html(SAVED)),
+    }
 }
 
 fn html(text: &str) -> MessagePayload {
