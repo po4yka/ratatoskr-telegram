@@ -516,7 +516,8 @@ impl Database {
     /// Find the Telegram owner used to authenticate an operation follower.
     ///
     /// Expiry and consumption do not remove this ownership fact: following an already-submitted
-    /// operation outlives the presentation link.
+    /// operation outlives the presentation link. A new analysis of an item has no link, and belongs to
+    /// the person of its private chat.
     ///
     /// # Errors
     ///
@@ -526,12 +527,18 @@ impl Database {
         operation_id: Uuid,
     ) -> Result<Option<i64>, PersistenceError> {
         sqlx::query_scalar(
-            "select telegram_user_id from telegram.interaction_tokens
-             where surface = 'deep_link' and action = 'operation_status' and operation_id = $1
-             order by created_at desc, token desc limit 1",
+            "select coalesce(
+                 (select telegram_user_id from telegram.interaction_tokens
+                  where surface = 'deep_link' and action = 'operation_status' and operation_id = $1
+                  order by created_at desc, token desc limit 1),
+                 (select owner.telegram_user_id from telegram.message_bindings message
+                  join telegram.private_chat_bindings owner using (chat_id)
+                  where message.kind = 'operation' and message.capture_id is not null
+                    and message.operation_id = $1
+                  order by message.chat_id limit 1))",
         )
         .bind(operation_id)
-        .fetch_optional(self.pool())
+        .fetch_one(self.pool())
         .await
         .map_err(PersistenceError::Query)
     }

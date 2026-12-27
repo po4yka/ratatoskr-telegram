@@ -176,3 +176,46 @@ async fn library_read_tokens_have_action_specific_command_scope() {
         "every forbidden payload combination must be constrained"
     );
 }
+
+#[tokio::test]
+async fn a_button_of_an_item_names_the_capture_and_the_analysis_only() {
+    let test = TestDatabase::create().await.expect("a test database");
+    let id = uuid::Uuid::now_v7();
+    let insert = |token: &'static str, action: &'static str, operation, analysis, user| {
+        sqlx::query(
+            "insert into telegram.interaction_tokens
+             (token, surface, action, bot_id, telegram_user_id, chat_id, operation_id, analysis_id,
+              internal_user_id, created_at, expires_at)
+             values ($1, 'callback', $2, 7, 11, 11, $3, $4, $5,
+                     to_timestamp(100), to_timestamp(1000))",
+        )
+        .bind(token.repeat(64))
+        .bind(action)
+        .bind(operation)
+        .bind(analysis)
+        .bind(user)
+        .execute(test.pool())
+    };
+    for (token, action) in [
+        ("A", "item_repeat"),
+        ("B", "item_delete"),
+        ("C", "item_delete_confirm"),
+        ("D", "item_keep"),
+    ] {
+        let stored = insert(token, action, Some(id), Some(id), None).await;
+        stored.expect("a button of an item");
+    }
+    for (action, operation, analysis, user) in [
+        ("item_keep", None, Some(id), None),
+        ("item_keep", Some(id), None, None),
+        ("item_keep", Some(id), Some(id), Some(id)),
+        // A message that is shown again gets the button that is there.
+        ("item_repeat", Some(id), Some(id), None),
+    ] {
+        let stored = insert("E", action, operation, analysis, user).await;
+        assert!(
+            stored.is_err(),
+            "{action} {operation:?} {analysis:?} {user:?}"
+        );
+    }
+}

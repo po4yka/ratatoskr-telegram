@@ -86,7 +86,7 @@ fn derive_key(
 }
 
 /// Lowercase hex SHA-256.
-fn digest(input: &str) -> String {
+pub(super) fn digest(input: &str) -> String {
     use sha2::{Digest as _, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(input.as_bytes());

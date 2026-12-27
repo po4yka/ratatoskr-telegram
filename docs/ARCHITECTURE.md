@@ -423,6 +423,9 @@ Processing rules:
 - duplicate delivery returns the original result;
 - never embed provider credentials, raw URLs, or sensitive settings in callback data.
 
+The buttons under an analysis are the exception to one-time use:
+[library actions](specs/library-actions.md).
+
 ## 14. Deep-link and interaction intents
 
 The implemented Bot API operation-status link uses the shared opaque token registry:

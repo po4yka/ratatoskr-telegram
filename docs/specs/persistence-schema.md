@@ -50,7 +50,8 @@ database itself enforces. `schema.sql` is the definition; this page says what mu
   that this one replaced after a resend, and is empty otherwise. A row of the kind `question` waits for
   the answer to a [question to the library](library-questions.md), whose id is its `operation_id`. A row of
   the kind `notice` is a further message about the capture `capture_id`, and its own `operation_id` names
-  nothing at Platform. `removed_at` says that the item was deleted.
+  nothing at Platform. A row of the kind `operation` with a `capture_id` is a
+  [new analysis](library-actions.md) of the item of that capture. `removed_at` says that the item was deleted.
 - `telegram.inbox` has one row per consumed event id.
 - `telegram.outbound_jobs` stores the whole payload, so text, parse mode and buttons are the same after a
   restart. `outcome_unknown` is a state of its own, apart from retryable, sent and failed work.
@@ -66,6 +67,8 @@ database itself enforces. `schema.sql` is the definition; this page says what mu
   lifecycles are closed lists in the schema.
 - Consuming a callback token locks the dialogue and advances its expected version. When confirm and cancel
   race, one wins and the other changes nothing.
+- A token of an [item](library-actions.md) names its capture and its analysis, and no dialogue. A unique
+  index keeps one pair of buttons for an analysis in a chat.
 - A dialogue in `submitting` references the update that released it. The reference is written in the same
   transaction, and no other update can replace it. It holds no token and no credential.
 - A deep-link token names its operation and has an object payload with a source address or the facts of a

@@ -1,6 +1,7 @@
 //! The message that shows one finished analysis.
 
 use platform_api::Analysis;
+use telegram_persistence::item_actions::ItemButtons;
 use telegram_persistence::outbound_jobs::MessagePayload;
 use url::Url;
 use uuid::Uuid;
@@ -15,7 +16,7 @@ const SUMMARY_CAP: usize = 2000;
 /// Held back for the line that counts the key points that did not fit, and for the source link.
 const TAIL_RESERVE: usize = 32;
 
-/// Compose title, summary, key points and the button to the web client.
+/// Compose title, summary, key points and the buttons.
 ///
 /// A key point is shown whole or counted, never cut. The title and the summary are cut at their caps,
 /// because they are bounded by the producer and nothing useful follows a missing one.
@@ -24,6 +25,7 @@ pub fn compose_summary(
     analysis: &Analysis,
     source_url: Option<&str>,
     web_base_url: Option<&Url>,
+    buttons: Option<&ItemButtons>,
 ) -> MessagePayload {
     let title = clip(analysis.title.as_deref().unwrap_or("Analysis"), TITLE_CAP);
     let mut used = units(&title);
@@ -66,21 +68,36 @@ pub fn compose_summary(
     MessagePayload {
         text,
         parse_mode: Some("HTML".to_owned()),
-        reply_markup: web_base_url.map(|base| analysis_button(base, analysis.analysis_id)),
+        reply_markup: item_keyboard(web_base_url, analysis.analysis_id, buttons),
         reply_to_message_id: None,
         no_link_preview: false,
     }
 }
 
-/// The button to the page of one analysis in the web client.
+/// The way to the page of one analysis in the web client, and the buttons that act on its item. Each half
+/// is there when it is known.
 #[must_use]
-pub fn analysis_button(web_base_url: &Url, analysis_id: Uuid) -> serde_json::Value {
-    let mut page = web_base_url.clone();
-    if let Ok(mut path) = page.path_segments_mut() {
-        path.pop_if_empty()
-            .extend(["documents", &analysis_id.to_string()]);
-    }
-    url_button(page.as_str())
+pub fn item_keyboard(
+    web_base_url: Option<&Url>,
+    analysis_id: Uuid,
+    buttons: Option<&ItemButtons>,
+) -> Option<serde_json::Value> {
+    let page = web_base_url.map(|base| {
+        let mut page = base.clone();
+        if let Ok(mut path) = page.path_segments_mut() {
+            path.pop_if_empty()
+                .extend(["documents", &analysis_id.to_string()]);
+        }
+        serde_json::json!([{"text": "Open", "url": page.as_str()}])
+    });
+    let actions = buttons.map(|buttons| {
+        serde_json::json!([
+            {"text": "Analyse again", "callback_data": buttons.repeat},
+            {"text": "Delete\u{2026}", "callback_data": buttons.delete},
+        ])
+    });
+    let rows: Vec<_> = page.into_iter().chain(actions).collect();
+    (!rows.is_empty()).then(|| serde_json::json!({ "inline_keyboard": rows }))
 }
 
 /// The inline-keyboard JSON carrying exactly one URL button.

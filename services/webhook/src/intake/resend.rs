@@ -1,11 +1,12 @@
 //! The answer to an input that was already sent: what its operation has become, in one new message.
 
-use capture_result::{CaptureResult, Resolved, analysis_button, compose_summary, read_result};
+use capture_result::{CaptureResult, Resolved, compose_summary, item_keyboard, read_result};
 use platform_api::OperationStatus;
 use platform_api::session::SessionSource;
+use telegram_persistence::item_actions::ItemMessage;
 use telegram_persistence::outbound_jobs::MessagePayload;
+use telegram_persistence::{Database, PersistenceError};
 use url::Url;
-use uuid::Uuid;
 
 const IN_PROGRESS: &str =
     "<b>Already being worked on</b>\nThe earlier message of this item shows its progress.";
@@ -24,18 +25,22 @@ pub(crate) enum Resend {
     Item(MessagePayload),
 }
 
-/// Read what `operation_id` has become for `owner`, whose access the worker has just checked.
+/// Read what the operation of `shown` has become for `owner`, whose access the worker has just checked.
 ///
 /// Platform is asked, not the local binding: the binding learns the end of an operation only when the
 /// dispatcher follows it.
+///
+/// # Errors
+///
+/// [`PersistenceError`] when the buttons of the item cannot be stored.
 pub(crate) async fn decide(
-    sessions: &SessionSource,
+    (database, sessions): (&Database, &SessionSource),
     owner: &str,
-    operation_id: Uuid,
+    shown: ItemMessage,
     source_url: Option<&str>,
     web_base_url: Option<&Url>,
-) -> Resend {
-    let operation = match sessions.operation(owner, operation_id).await {
+) -> Result<Resend, PersistenceError> {
+    let operation = match sessions.operation(owner, shown.operation_id).await {
         Ok(operation) => operation,
         Err(error) => {
             tracing::warn!(
@@ -43,36 +48,47 @@ pub(crate) async fn decide(
                 class = "resend_state_unavailable",
                 "the state of an earlier capture could not be read"
             );
-            return Resend::Answer(html(UNKNOWN));
+            return Ok(Resend::Answer(html(UNKNOWN)));
         }
     };
     // The user deleted the item. Nobody else knows that a sent link is meant to bring it back.
     if operation.item_removed || capture_result::analysis_failed(&operation) {
-        return Resend::StartAgain;
+        return Ok(Resend::StartAgain);
     }
     let partially = match operation.status {
         OperationStatus::Accepted | OperationStatus::Queued | OperationStatus::Running => {
-            return Resend::Answer(html(IN_PROGRESS));
+            return Ok(Resend::Answer(html(IN_PROGRESS)));
         }
-        OperationStatus::Failed | OperationStatus::Cancelled => return Resend::StartAgain,
+        OperationStatus::Failed | OperationStatus::Cancelled => return Ok(Resend::StartAgain),
         OperationStatus::Succeeded => false,
         OperationStatus::PartiallySucceeded => true,
     };
     let (Resolved::Settled(result) | Resolved::Unavailable(result)) =
         read_result(sessions, owner, &operation, partially).await;
-    match result {
+    let now = jiff::Timestamp::now().as_second();
+    let buttons = async |analysis_id| database.item_buttons(shown, analysis_id, now).await;
+    Ok(match result {
         CaptureResult::Analysis(analysis) => {
-            Resend::Item(compose_summary(&analysis, source_url, web_base_url))
+            let buttons = buttons(analysis.analysis_id).await?;
+            Resend::Item(compose_summary(
+                &analysis,
+                source_url,
+                web_base_url,
+                buttons.as_ref(),
+            ))
         }
-        CaptureResult::AnalysisUnread(analysis_id) => Resend::Item(MessagePayload {
-            reply_markup: web_base_url.map(|web| analysis_button(web, analysis_id)),
-            ..html(UNREAD_ANALYSIS)
-        }),
+        CaptureResult::AnalysisUnread(analysis_id) => {
+            let buttons = buttons(analysis_id).await?;
+            Resend::Item(MessagePayload {
+                reply_markup: item_keyboard(web_base_url, analysis_id, buttons.as_ref()),
+                ..html(UNREAD_ANALYSIS)
+            })
+        }
         CaptureResult::Unstated
         | CaptureResult::AnalysisDeferred
         | CaptureResult::TextOnly
         | CaptureResult::PostOnly => Resend::Answer(html(SAVED)),
-    }
+    })
 }
 
 fn html(text: &str) -> MessagePayload {

@@ -72,6 +72,32 @@ pub fn render(event: &OperationEvent) -> String {
     truncate_chars(&out, BODY_CAP_CHARS)
 }
 
+/// Render the event of a new analysis of an item that has one already. Its failure names the reason of
+/// Knowledge, and the message never says that the capture failed.
+#[must_use]
+pub fn render_repeat(event: &OperationEvent) -> String {
+    let lead = match event.status {
+        OperationStatus::Accepted | OperationStatus::Queued | OperationStatus::Running => {
+            return "<b>Analysing again</b>\nThe analysis that is there stays until the new one is \
+                    ready."
+                .to_owned();
+        }
+        OperationStatus::Succeeded | OperationStatus::PartiallySucceeded => {
+            return "<b>The new analysis is ready</b>".to_owned();
+        }
+        OperationStatus::Failed => "<b>There is no new analysis</b>",
+        OperationStatus::Cancelled => "<b>The new analysis was cancelled</b>",
+    };
+    let mut out = lead.to_owned();
+    for error in event.errors.iter().take(MAX_LINES_PER_KIND) {
+        out.push('\n');
+        out.push_str(&escape_html(&error.message));
+    }
+    out = truncate_chars(&out, BODY_CAP_CHARS);
+    out.push_str("\nThe analysis that was there did not change.");
+    out
+}
+
 /// The status-led display vocabulary.
 const fn display_line(status: OperationStatus) -> &'static str {
     match status {

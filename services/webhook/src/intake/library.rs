@@ -24,10 +24,14 @@ enum Command {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CommandClass {
+pub(super) enum CommandClass {
     Search,
     Unread,
     Read,
+    /// The button for a new analysis.
+    AnalyseAgain,
+    /// The button that deletes an item.
+    Delete,
 }
 
 impl CommandClass {
@@ -36,12 +40,14 @@ impl CommandClass {
             Self::Search => "search",
             Self::Unread => "unread",
             Self::Read => "read",
+            Self::AnalyseAgain => "analyse_again",
+            Self::Delete => "delete",
         }
     }
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Outcome {
+pub(super) enum Outcome {
     Usage,
     FeatureUnavailable,
     Timeout,
@@ -532,7 +538,7 @@ async fn observed_reply(
     state
 }
 
-fn observe(command: CommandClass, outcome: Outcome) {
+pub(super) fn observe(command: CommandClass, outcome: Outcome) {
     metrics::counter!(
         TELEGRAM_LIBRARY_COMMANDS_TOTAL,
         "command" => command.as_str(),

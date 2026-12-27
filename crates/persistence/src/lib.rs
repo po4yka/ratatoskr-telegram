@@ -18,6 +18,7 @@ pub mod dialogues;
 pub mod inbox;
 pub mod interaction_cleanup;
 pub mod interaction_tokens;
+pub mod item_actions;
 pub mod message_bindings;
 pub mod notification_delivery;
 pub mod notification_preferences;

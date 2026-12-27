@@ -13,6 +13,7 @@ mod analysis;
 pub mod assertion;
 pub mod assertion_key;
 mod browser_code;
+mod item_changes;
 mod questions;
 mod removals;
 pub mod session;
@@ -21,6 +22,7 @@ mod tls;
 
 pub use analysis::Analysis;
 pub use browser_code::BrowserCode;
+pub use item_changes::ItemChange;
 pub use questions::{Answer, LibraryQuestion, Passage, QuestionFailure, QuestionState, Statement};
 pub use removals::RemovalPage;
 pub use session::{Clock, SessionSource};

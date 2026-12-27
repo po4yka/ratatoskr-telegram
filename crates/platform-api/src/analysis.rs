@@ -18,6 +18,12 @@ pub struct Analysis {
     pub summary: Option<String>,
     /// The key points in order; empty for a family without them.
     pub key_points: Vec<String>,
+    /// What the source is, for example `article`.
+    pub family: Option<String>,
+    /// The address of the source, when it has one.
+    pub source_url: Option<String>,
+    /// The analysis that the library shows for the source now, when it is another one.
+    pub newer_analysis_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +31,12 @@ struct AnalysisWire {
     analysis_id: Uuid,
     #[serde(default)]
     title: Option<String>,
+    #[serde(default)]
+    family: Option<String>,
+    #[serde(default)]
+    source_url: Option<String>,
+    #[serde(default)]
+    newer_analysis_id: Option<Uuid>,
     /// Its shape belongs to the family, so only the two members above are looked for.
     result: Value,
 }
@@ -53,6 +65,9 @@ impl From<AnalysisWire> for Analysis {
                 .flatten()
                 .filter_map(|point| text(point.get("text")))
                 .collect(),
+            family: wire.family,
+            source_url: wire.source_url,
+            newer_analysis_id: wire.newer_analysis_id,
         }
     }
 }

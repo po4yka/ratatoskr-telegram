@@ -48,6 +48,7 @@ back, no storm of edits, and one final render. The follower that reads the strea
 
 ## Rendering
 
+- A [new analysis](library-actions.md#analyse-again) of an item has its own words for every status.
 - The status decides the lead of the message, with two exceptions: a running operation in the stage
   `analysis` shows "Text saved, analysing", and the result of a finished capture has its own text
   ([Article capture](article-capture.md)). Every other stage name is only shown.
@@ -58,7 +59,8 @@ back, no storm of edits, and one final render. The follower that reads the strea
   the producer's message only.
 - Only the final render can have a link to the source address and a button. The button is one deep link
   with an opaque token from the records of this service, or the page of the analysis in the web client.
-  Non-terminal renders have neither.
+  An analysis also has the buttons of the [library actions](library-actions.md). Non-terminal renders have
+  none of them.
 - A final render that only adds markup to the same text is still sent.
 
 ## Progress stream

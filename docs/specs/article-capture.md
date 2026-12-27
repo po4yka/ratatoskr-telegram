@@ -143,7 +143,8 @@ no push.
 - The access is checked again first: the identity and the private chat that holds the message must still
   be enabled. Otherwise nothing is read and the final message below stays.
 - The "Open" button leads to `<web address>/documents/<analysis id>`, where the web address is
-  `RATATOSKR__PLATFORM__WEB_BASE_URL`. Without that key an analysis has no button.
+  `RATATOSKR__PLATFORM__WEB_BASE_URL`. Without that key an analysis has no such button. The buttons of the
+  [library actions](library-actions.md) follow below it.
 - When Platform does not know the operation or the analysis (404), the final message below stays.
 - When Platform cannot answer, the final message appears after that first attempt, and its button leads to the page of the
   analysis when both the page and the web address are known. The dispatcher reads again after 5, 15, 30,

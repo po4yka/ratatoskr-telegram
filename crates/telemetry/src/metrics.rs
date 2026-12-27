@@ -100,7 +100,8 @@ pub const TELEGRAM_PROJECTION_EVENTS_TOTAL: &str = "telegram_projection_events_t
 pub const TELEGRAM_NOTIFICATION_EVENTS_TOTAL: &str = "telegram_notification_events_total";
 
 /// `telegram_library_commands_total{command,outcome}` — library adapter outcomes using only the
-/// closed command (`search`, `unread`, `read`, `ask`) and outcome vocabularies.
+/// closed command (`search`, `unread`, `read`, `ask`, `analyse_again`, `delete`) and outcome
+/// vocabularies.
 pub const TELEGRAM_LIBRARY_COMMANDS_TOTAL: &str = "telegram_library_commands_total";
 
 /// `telegram_library_questions_total{outcome}` — how each question to the library ended in its chat:
