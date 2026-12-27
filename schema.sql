@@ -173,7 +173,9 @@ create table telegram.message_bindings (
     created_at             timestamptz not null default now(),
     updated_at             timestamptz not null default now(),
     unique (operation_id, chat_id),
-    check ((kind = 'notice') = (capture_id is not null))
+    check (case kind when 'notice' then capture_id is not null
+                     when 'question' then capture_id is null
+                     else true end)
 );
 
 comment on table telegram.message_bindings is
@@ -192,7 +194,8 @@ create index message_bindings_open_question_idx on telegram.message_bindings (cr
 
 comment on column telegram.message_bindings.kind is
     'operation, or question: then operation_id is the id of a question to the library, and the '
-    'message waits for its answer. Or notice: a further message about the capture capture_id.';
+    'message waits for its answer. Or notice: a further message about the capture capture_id. An '
+    'operation with a capture_id is a new analysis of the item of that capture.';
 
 comment on column telegram.message_bindings.removed_at is
     'When this service learned that the item was deleted from the library. The message then gets one '
@@ -455,7 +458,9 @@ create table telegram.interaction_tokens (
     action                    text        not null
                                           check (action in ('select_metadata', 'select_track',
                                                              'select_star', 'confirm', 'cancel',
-                                                             'operation_status', 'library_read')),
+                                                             'operation_status', 'library_read',
+                                                             'item_repeat', 'item_delete',
+                                                             'item_delete_confirm', 'item_keep')),
     bot_id                    bigint      not null,
     telegram_user_id          bigint      not null,
     internal_user_id          uuid,
@@ -480,6 +485,16 @@ create table telegram.interaction_tokens (
          and operation_id is null
          and internal_user_id is null
          and analysis_id is null
+         and payload is null)
+        or
+        (surface = 'callback'
+         and action in ('item_repeat', 'item_delete', 'item_delete_confirm', 'item_keep')
+         and expected_message_id is null
+         and dialogue_id is null
+         and expected_dialogue_version is null
+         and operation_id is not null
+         and internal_user_id is null
+         and analysis_id is not null
          and payload is null)
         or
         (surface = 'deep_link'
@@ -514,6 +529,11 @@ create index interaction_tokens_dialogue_idx
 create index interaction_tokens_operation_idx
     on telegram.interaction_tokens (operation_id)
     where surface = 'deep_link';
+
+-- One pair of buttons for an analysis in a chat, whatever number of messages shows it.
+create unique index interaction_tokens_item_button_idx
+    on telegram.interaction_tokens (bot_id, chat_id, telegram_user_id, analysis_id, action)
+    where action in ('item_repeat', 'item_delete');
 
 create index interaction_tokens_cleanup_idx
     on telegram.interaction_tokens (expires_at, token);

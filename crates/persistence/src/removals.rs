@@ -249,7 +249,8 @@ async fn forget(
          where chat_id = $1 and operation_id = any($2) and payload <> '{}'::jsonb
            and state in ('sent', 'superseded', 'failed_permanent', 'outcome_unknown', 'cancelled')",
         "delete from telegram.interaction_tokens
-         where chat_id = $1 and operation_id = any($2) and created_at <= to_timestamp($3)",
+         where chat_id = $1 and operation_id = any($2) and surface = 'deep_link'
+           and created_at <= to_timestamp($3)",
     ] {
         sqlx::query(statement)
             .bind(chat_id)

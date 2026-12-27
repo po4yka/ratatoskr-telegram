@@ -16,6 +16,7 @@ The one place that gives meaning to the opaque tokens in callback buttons, `/sta
 | Surface | Actions |
 |---|---|
 | `callback` | `select_metadata`, `select_track`, `select_star`, `confirm`, `cancel` |
+| `callback` | `item_repeat`, `item_delete`, `item_delete_confirm`, `item_keep` |
 | `deep_link` | `operation_status` |
 | `command` | `library_read` |
 
@@ -26,11 +27,24 @@ The one place that gives meaning to the opaque tokens in callback buttons, `/sta
   is expired.
 - An invalid, expired, malformed, stale or foreign use gets a typed refusal and changes no dialogue,
   token, operation or outbound job.
-- A token is single use. The transaction that checks its scope also consumes it and advances its
+- A token is single use, except `item_repeat` and `item_delete`. The transaction that checks its scope also consumes it and advances its
   dialogue. Of two concurrent uses, one gets the action and the other gets a refusal.
 - A callback is always answered promptly, so that Telegram stops the progress indicator. The answer has
   no text. When the token is expired, consumed or stale, the chat also gets the message
   `This action has expired. Please start again.`, and no action runs.
+
+## Tokens of an item
+
+- The four `item_` actions belong to the [library actions](library-actions.md). Such a token names the
+  capture and the analysis of the item. It has no dialogue and no expected message, and it checks the bot,
+  the Telegram user and the chat.
+- `item_repeat` and `item_delete` are the buttons under an analysis. They can be used until they expire, 90
+  days after the last message that got them. A chat has one of each for an analysis, and every message that
+  shows the analysis carries the same ones. Neither changes an item by itself: `item_delete` only asks a
+  question, and Platform joins a repeat to the one that is open.
+- `item_delete_confirm` and `item_keep` are the buttons of that question. They expire after 5 minutes. The
+  first one that takes effect consumes both, in one transaction with the change of the question.
+- A deletion of the item leaves these tokens, so that an old button can say that the item is gone.
 
 ## Library read tokens
 

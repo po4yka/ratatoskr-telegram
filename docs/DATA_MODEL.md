@@ -15,6 +15,7 @@
   either a source URL or typed blob facts and minimized forwarded-message provenance server-side.
   A `library_read` command row stores only the canonical user and analysis references needed for
   the action; it carries no title, snippet, document reference, or query and expires after 15 minutes.
+  A button of an item stores the capture and the analysis, and no message or dialogue.
 - `message_bindings`: operation and chat -> message, last rendered revision, last event time, terminal flag,
   and the ended operation that this one replaced. The kind `question` waits for the answer to a question
   to the library in the same way. The kind `notice` is a further message about a capture. `removed_at` ends
@@ -27,7 +28,7 @@
 
 ## Constraints
 
-Provider IDs are not internal user IDs. Bot token/webhook secret are secret configuration, not rows/events. Raw message/file content is minimized and delegated through authorized blob references. Tokens are high-entropy, single-use, and expiring. Callback authorization checks the owner, bot, private chat, provider-acknowledged message, dialogue step, and version in one transaction. Projection versions increase monotonically. Cross-schema writes/foreign keys are forbidden. A bounded transaction expires active dialogues, deletes only expired/consumed/stale tokens, and removes terminal dialogues only after retention and token removal; domain operations and message bindings are untouched.
+Provider IDs are not internal user IDs. Bot token/webhook secret are secret configuration, not rows/events. Raw message/file content is minimized and delegated through authorized blob references. Tokens are high-entropy, single-use, and expiring; the two buttons under an analysis can be used until they expire ([`specs/interaction-token-registry.md`](specs/interaction-token-registry.md)). Callback authorization checks the owner, bot, private chat, provider-acknowledged message, dialogue step, and version in one transaction. Projection versions increase monotonically. Cross-schema writes/foreign keys are forbidden. A bounded transaction expires active dialogues, deletes only expired/consumed/stale tokens, and removes terminal dialogues only after retention and token removal; domain operations and message bindings are untouched.
 
 Library titles and snippets exist only in the bounded Platform response and the direct outbound job
 needed to deliver it; they are never copied into token rows or ordinary telemetry. Expired or

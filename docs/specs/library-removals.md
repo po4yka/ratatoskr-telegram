@@ -8,8 +8,11 @@ Platform has the list of the deletions: `docs/specs/library-deletion.md` in `rat
 - The message of each capture that led to the item. `telegram.message_bindings` names it.
 - A message that announces the analysis later, and any other notification about the capture.
 - The answer to a [resend](article-capture.md#resend) that shows the analysis again.
-- The last two are rows of the kind `notice`, whose `capture_id` is the capture. A `notice` gets no
+- The question whether the item is to be deleted.
+- The last three are rows of the kind `notice`, whose `capture_id` is the capture. A `notice` gets no
   progress.
+- The message of a [new analysis](library-actions.md#analyse-again). It is a row of the kind `operation`
+  with a `capture_id`.
 
 These messages stay as they are: a result of `/search` or `/unread`, a digest, the daily summary of the
 feeds, an answer to a question that was sent before, and every copy that the user forwarded.

@@ -32,6 +32,7 @@ use crate::intake::classify::supported;
 use crate::intake::github;
 use crate::intake::intent;
 use crate::intake::library;
+use crate::intake::library_item;
 use crate::intake::login;
 use crate::intake::settings::{self, SettingsResult};
 use attachment::{MessageAttachment, handle_attachment, message_attachment};
@@ -518,7 +519,7 @@ async fn self_domain_action(
     handle_attachment(database, item.bot_id, update_id, &parts, context).await
 }
 
-/// The callback half of [`self_domain_action`]: every callback belongs to the GitHub flow.
+/// The callback half of [`self_domain_action`]: a button of an item, or else the GitHub flow.
 async fn callback_action(
     database: &Database,
     item: &QueuedUpdate,
@@ -528,10 +529,16 @@ async fn callback_action(
     let Some(context) = capture_context else {
         return UpdateState::Processed.into();
     };
+    let update_id = i64::from(item.update.id.0);
+    if let Some(outcome) =
+        library_item::handle(database, item.bot_id, update_id, callback, context).await
+    {
+        return outcome;
+    }
     match github::handle_callback(
         database,
         item.bot_id,
-        i64::from(item.update.id.0),
+        update_id,
         callback,
         context,
         now_secs(),

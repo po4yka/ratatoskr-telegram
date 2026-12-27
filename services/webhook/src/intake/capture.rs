@@ -7,6 +7,7 @@
 
 use telegram_persistence::Database;
 use telegram_persistence::capture_projection::CaptureProjection;
+use telegram_persistence::item_actions::ItemMessage;
 use telegram_persistence::outbound_jobs::{MessagePayload, NewOutboundJob, OutboundJobKind};
 
 use crate::intake::intent;
@@ -100,8 +101,22 @@ pub(crate) async fn submit(
             .latest_capture_attempt(operation_id, request.chat_id)
             .await
             .map_err(|_| SubmitClass::AcceptedProjectionPending)?;
-        let web = context.web_base_url.as_ref();
-        match resend::decide(sessions, &subject, latest, source_url.as_deref(), web).await {
+        let shown = ItemMessage {
+            bot_id: request.bot_id,
+            telegram_user_id: request.telegram_user_id,
+            chat_id: Some(request.chat_id),
+            operation_id: latest,
+        };
+        let decided = resend::decide(
+            (database, sessions),
+            &subject,
+            shown,
+            source_url.as_deref(),
+            context.web_base_url.as_ref(),
+        )
+        .await
+        .map_err(|_| SubmitClass::AcceptedProjectionPending)?;
+        match decided {
             Resend::Answer(answer) => {
                 settle(database, request, Some(answer), None).await?;
                 return Ok(latest);

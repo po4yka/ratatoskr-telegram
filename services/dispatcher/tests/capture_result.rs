@@ -580,3 +580,105 @@ async fn a_result_is_not_shown_after_the_access_ended() {
         dispatcher.stop().await;
     }
 }
+
+/// The data of the two buttons in the last row.
+fn actions(payload: &Value) -> Vec<(&str, &str)> {
+    let rows = payload["reply_markup"]["inline_keyboard"].as_array();
+    let last = rows.and_then(|rows| rows.last()).expect("a row of buttons");
+    last.as_array()
+        .unwrap()
+        .iter()
+        .map(|button| {
+            (
+                button["text"].as_str().unwrap(),
+                button["callback_data"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn an_analysis_has_the_buttons_of_its_item() {
+    let platform = Platform::finished(analysed(), vec![article()]);
+    let db = capture().await;
+    let dispatcher = Dispatcher::start(&db, sessions(&platform).await, Some("https://web.test"));
+    let shown = edit_number(&db, 2).await;
+    dispatcher.stop().await;
+
+    let buttons = actions(&shown);
+    assert_eq!(
+        buttons.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+        ["Analyse again", "Delete…"]
+    );
+    for (_, data) in buttons {
+        let bound: (i64, i64, i64, Uuid, Uuid) = sqlx::query_as(
+            "select bot_id, telegram_user_id, chat_id, operation_id, analysis_id
+             from telegram.interaction_tokens where token = $1",
+        )
+        .bind(data)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(bound, (BOT, CHAT, CHAT, OPERATION, ANALYSIS));
+    }
+}
+
+/// The operation is a new analysis of the item of another capture, and nobody sent a link for it.
+async fn repeated() -> (TestDatabase, Uuid) {
+    let db = capture().await;
+    let captured = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0031);
+    sqlx::query("update telegram.message_bindings set capture_id = $1")
+        .bind(captured)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    sqlx::query("delete from telegram.interaction_tokens")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    (db, captured)
+}
+
+#[tokio::test]
+async fn a_new_analysis_of_an_item_replaces_its_progress() {
+    let (status, mut again) = article();
+    again["source_url"] = json!("https://example.test/again");
+    let platform = Platform::finished(analysed(), vec![(status, again)]);
+    let (db, captured) = repeated().await;
+    let dispatcher = Dispatcher::start(&db, sessions(&platform).await, None);
+    let shown = edit_number(&db, 2).await;
+    dispatcher.stop().await;
+
+    assert!(text(&edits(&db).await[0]).contains("Analysing again"));
+    for part in ["Dogs bark", "https://example.test/again"] {
+        assert!(text(&shown).contains(part), "{part}: {}", text(&shown));
+    }
+    assert_eq!(actions(&shown).len(), 2);
+    let named: Vec<Uuid> =
+        sqlx::query_scalar("select distinct operation_id from telegram.interaction_tokens")
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(named, [captured], "a deletion names the capture");
+}
+
+#[tokio::test]
+async fn a_failed_repeat_says_why_and_that_the_old_analysis_stays() {
+    let mut failed = snapshot("failed", &json!([]), &json!([]));
+    failed["errors"] = json!([{"code": "knowledge.reanalysis.limit_reached",
+                               "message": "The limit of <today> is used up."}]);
+    let platform = Platform::finished(failed, Vec::new());
+    let (db, _) = repeated().await;
+    let dispatcher = Dispatcher::start(&db, sessions(&platform).await, None);
+    let shown = edit_number(&db, 2).await;
+    dispatcher.stop().await;
+
+    for part in [
+        "There is no new analysis",
+        "The limit of &lt;today&gt; is used up.",
+        "did not change",
+    ] {
+        assert!(text(&shown).contains(part), "{part}: {}", text(&shown));
+    }
+    assert!(!text(&shown).contains("Resend"), "{}", text(&shown));
+}

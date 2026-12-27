@@ -28,6 +28,7 @@ use ratatoskr_telegram_dispatcher::outbound::sender::{
 use ratatoskr_telegram_dispatcher::outbound::{Clock, DeliveryLimiter};
 use ratatoskr_telegram_dispatcher::removals::RemovalWatcher;
 use serde_json::{Value, json};
+use telegram_persistence::item_actions::ItemMessage;
 use telegram_persistence::notification_delivery::NewNotificationDelivery;
 use telegram_persistence::outbound_jobs::{MessagePayload, NewOutboundJob, OutboundJobKind};
 use telegram_persistence::projection_accept::{AcceptOutcome, AcceptedEvent};
@@ -299,6 +300,38 @@ async fn every_message_of_a_deleted_item_loses_its_text_once() {
             .iter()
             .all(|cursor| cursor.as_deref() == Some("after-the-first"))
     );
+}
+
+/// A message about a new analysis is one of the item, and its old button can still say what happened.
+#[tokio::test]
+async fn a_deletion_reaches_the_message_of_a_repeat_and_leaves_its_button() {
+    let world = World::new(StatusCode::OK).await;
+    let repeat = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0951);
+    let analysis_id = Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0000_0952);
+    world.captured(repeat, 45).await;
+    sqlx::query("update telegram.message_bindings set capture_id = $1 where operation_id = $2")
+        .bind(CAPTURE)
+        .bind(repeat)
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+    let message = ItemMessage {
+        bot_id: BOT,
+        telegram_user_id: CHAT,
+        chat_id: Some(CHAT),
+        operation_id: repeat,
+    };
+    let database = &world.db.database;
+    let buttons = database.item_buttons(message, analysis_id, T0).await;
+    let buttons = buttons.unwrap().unwrap();
+    let same = database.item_buttons(message, analysis_id, T0 + 9).await;
+    assert_eq!(same.unwrap().as_ref(), Some(&buttons));
+
+    let deleted = |message_id| (Some(message_id), DELETED.to_owned());
+    assert_eq!(world.texts().await, [deleted(42), deleted(45)]);
+    let press = database.item_press(&buttons.repeat, (BOT, CHAT, CHAT), T0);
+    let press = press.await.unwrap().unwrap();
+    assert_eq!((press.capture, press.analysis_id), (CAPTURE, analysis_id));
 }
 
 #[tokio::test]

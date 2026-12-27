@@ -280,6 +280,9 @@ Rules:
 - authorization is rechecked when the action executes;
 - consumed tokens cannot be replayed.
 
+The buttons "Analyse again" and "Delete…" under an analysis have no dialogue and work until they expire:
+[`docs/specs/library-actions.md`](docs/specs/library-actions.md).
+
 ## Telegram Mini App
 
 There is no Mini App today. The bot opens none, and no code in this repository serves or authenticates one. It is

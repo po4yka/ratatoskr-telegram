@@ -148,7 +148,8 @@ work goes to its owner through Platform. This service calls no provider API exce
    ADR, consent and repository. Only `ratatoskr-telegram-bot-api` may depend on `teloxide`.
 6. **Secrets stay here.** The bot token never reaches a client, Platform, a table, an event or a log.
 7. **Callbacks and deep links are opaque.** They carry one random token. The server record binds bot, user,
-   chat and expected state; it expires and is consumed once, in a transaction.
+   chat and expected state; it expires and is consumed once, in a transaction. Only the two buttons under
+   an analysis work until they expire: one asks a question, and Platform joins the other to an open repeat.
 8. **External writes need confirmation.** A pasted GitHub URL opens a preview only. `metadata`, `track` and
    `star` need an explicit confirmation and one stable idempotency key.
 9. **Partial results are shown as they are.** Do not retry or undo a provider write that succeeded, and do

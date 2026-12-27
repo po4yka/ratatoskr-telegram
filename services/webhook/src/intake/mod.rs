@@ -15,6 +15,7 @@ mod classify;
 mod github;
 mod intent;
 mod library;
+mod library_item;
 mod login;
 mod resend;
 pub mod settings;

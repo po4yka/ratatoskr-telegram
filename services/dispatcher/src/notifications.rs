@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use async_nats::jetstream;
-use capture_result::{analysis_button, compose_summary};
+use capture_result::{compose_summary, item_keyboard};
 use futures_util::StreamExt as _;
 use metrics::{counter, gauge};
 use platform_api::OperationSnapshotView;
@@ -13,6 +13,7 @@ use ratatoskr_notification_contracts::{
     NotificationClass, NotificationPriority, NotificationRaised,
 };
 use telegram_core::config::{NOTIFICATION_ACK_WAIT_SECONDS, NotificationBusConfig};
+use telegram_persistence::item_actions::{ItemButtons, ItemMessage};
 use telegram_persistence::notification_delivery::{
     NewNotificationDelivery, NotificationAdmissionResult, NotificationDecisionOutcome,
 };
@@ -474,7 +475,14 @@ pub async fn process_delivery(
         )
         .await;
     }
-    let announced = match announce(database, reader, &notification, delivery.attempt).await {
+    let announced = match announce(
+        (database, bot_id, now),
+        reader,
+        &notification,
+        delivery.attempt,
+    )
+    .await
+    {
         Ok(announced) => announced,
         Err(disposition) => {
             record_outcome("retry", metric_class);
@@ -547,8 +555,9 @@ fn operation_id(notification: &NotificationRaised) -> Option<uuid::Uuid> {
 }
 
 /// Whether nobody wants to hear about a ready analysis: the daily summary names the entries of the
-/// feeds, and an item that was deleted since has nothing to show. `Err` asks for a later delivery. When Platform cannot say it to the end, the
-/// answer is no, because one message too many is better than one that is lost.
+/// feeds, and an item that was deleted since has nothing to show. `Err` asks for a later delivery. When
+/// Platform cannot say it to the end, the answer is no, because one message too many is better than one
+/// that is lost.
 async fn is_unwanted(
     database: &Database,
     reader: Option<&AnalysisReader>,
@@ -605,9 +614,10 @@ async fn bounded<T>(
 }
 
 /// What the message says: the analysis itself when the notification announces one that its recipient
-/// can read, and the text of the notification otherwise. `None` is one that gets no message. `Err` asks for a later delivery.
+/// can read, and the text of the notification otherwise. `None` is one that gets no message. `Err` asks
+/// for a later delivery.
 async fn announce(
-    database: &Database,
+    (database, bot_id, now): (&Database, i64, i64),
     reader: Option<&AnalysisReader>,
     notification: &NotificationRaised,
     attempt: i64,
@@ -630,7 +640,16 @@ async fn announce(
     let web = reader.web_base_url.as_ref();
     let read = reader.sessions.analysis(&subject, analysis_id);
     match bounded(read).await {
-        Ok(analysis) => Ok(Some(compose_summary(&analysis, None, web))),
+        Ok(analysis) => {
+            let buttons =
+                buttons((database, bot_id, now), &subject, notification, analysis_id).await?;
+            Ok(Some(compose_summary(
+                &analysis,
+                None,
+                web,
+                buttons.as_ref(),
+            )))
+        }
         Err(platform_api::PlatformError::NotFound) => Ok(Some(plain)),
         Err(error) => {
             tracing::warn!(
@@ -642,10 +661,36 @@ async fn announce(
             if attempt < MAX_ANALYSIS_ATTEMPTS {
                 return Err(TransportDisposition::Later);
             }
-            plain.reply_markup = web.map(|web| analysis_button(web, analysis_id));
+            let buttons =
+                buttons((database, bot_id, now), &subject, notification, analysis_id).await?;
+            plain.reply_markup = item_keyboard(web, analysis_id, buttons.as_ref());
             Ok(Some(plain))
         }
     }
+}
+
+/// The buttons for the item of a ready analysis. A deletion reaches the message through the operation, so
+/// a notification without one gets none.
+async fn buttons(
+    (database, bot_id, now): (&Database, i64, i64),
+    subject: &str,
+    notification: &NotificationRaised,
+    analysis_id: uuid::Uuid,
+) -> Result<Option<ItemButtons>, TransportDisposition> {
+    let (Some(operation_id), Ok(telegram_user_id)) = (operation_id(notification), subject.parse())
+    else {
+        return Ok(None);
+    };
+    let message = ItemMessage {
+        bot_id,
+        telegram_user_id,
+        chat_id: None,
+        operation_id,
+    };
+    database
+        .item_buttons(message, analysis_id, now)
+        .await
+        .map_err(|_| TransportDisposition::Nak)
 }
 
 async fn permanent_failure(

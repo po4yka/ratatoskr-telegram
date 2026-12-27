@@ -14,7 +14,7 @@ use capture_result::Resolved;
 use tokio::sync::mpsc::Sender;
 use uuid::Uuid;
 
-use crate::projection::event::{CaptureResult, OperationEvent, OperationStatus};
+use crate::projection::event::{CaptureResult, OperationEvent, OperationStatus, SafeLine};
 
 /// How long between binding scans. Small enough that a capture's first frames arrive well within
 /// a human's patience; large enough that an idle deployment issues no meaningful load.
@@ -25,6 +25,8 @@ const MAX_STREAMS: usize = 64;
 /// Reconnect pause after a transport failure. One step, not arithmetic: at this cadence a fixed
 /// pause is honest and testable where jitter would be theater.
 const RESUME_PAUSE_SECS: u64 = 2;
+/// How often the reason of a failed analysis is read, before the message ends without it.
+const FAILURE_READS: usize = 3;
 /// The pauses before each further read of a result that Platform could not give: about four minutes
 /// in all, which outlasts a restart of Edge or Knowledge.
 const RESULT_RETRY_PAUSES: [Duration; 5] = [
@@ -341,6 +343,38 @@ impl OperationFollower {
         }
     }
 
+    /// Why a new analysis of an item failed. The stream does not say it. Empty for every other operation,
+    /// and when Platform cannot say it.
+    async fn failure_of_repeat(&self, operation_id: Uuid, owner: &str) -> Vec<SafeLine> {
+        let followed = self.database.followed_message(operation_id).await;
+        if !matches!(followed, Ok(Some(message)) if message.is_repeat) {
+            return Vec::new();
+        }
+        for attempt in 0..FAILURE_READS {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_secs(RESUME_PAUSE_SECS)).await;
+            }
+            match self.sessions.operation(owner, operation_id).await {
+                Ok(operation) => {
+                    return operation
+                        .errors
+                        .into_iter()
+                        .map(|error| SafeLine {
+                            code: error.code,
+                            message: error.message,
+                        })
+                        .collect();
+                }
+                Err(error) => tracing::warn!(
+                    %error,
+                    class = "repeat_failure_unread",
+                    "the reason of a failed analysis could not be read"
+                ),
+            }
+        }
+        Vec::new()
+    }
+
     /// Drain one opened stream until it ends, breaks, or reaches a terminal frame.
     async fn pump(
         &self,
@@ -382,6 +416,9 @@ impl OperationFollower {
                         event.result = known;
                         unread = Some(Box::new(event.clone()));
                     }
+                }
+                if status == OperationStatus::Failed {
+                    event.errors = self.failure_of_repeat(operation_id, owner).await;
                 }
             }
             if self.feed.send(event).await.is_err() {

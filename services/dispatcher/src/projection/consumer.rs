@@ -9,12 +9,13 @@ use std::sync::Arc;
 
 use telegram_persistence::Database;
 use telegram_persistence::PersistenceError;
+use telegram_persistence::item_actions::ItemMessage;
 use telegram_persistence::outbound_jobs::MessagePayload;
 use telegram_persistence::projection_accept::{AcceptOutcome as PersistenceOutcome, AcceptedEvent};
 
 use crate::outbound::clock::Clock;
-use crate::projection::event::OperationEvent;
-use crate::projection::render::render;
+use crate::projection::event::{CaptureResult, OperationEvent};
+use crate::projection::render::{render, render_repeat};
 
 /// How one accepted event ended at the consumer boundary. Mirrors persistence's outcome without
 /// leaking its revision payload; counting per outcome is phase E's telemetry task.
@@ -89,7 +90,33 @@ impl ProjectionConsumer {
     /// [`PersistenceError`] when the accept transaction fails; a storage failure is never
     /// masqueraded as an outcome.
     pub async fn accept(&self, event: &OperationEvent) -> Result<AcceptOutcome, PersistenceError> {
-        let body = render(event);
+        let followed = self.database.followed_message(event.operation_id).await?;
+        let is_repeat = followed.is_some_and(|followed| followed.is_repeat);
+        let body = if is_repeat {
+            render_repeat(event)
+        } else {
+            render(event)
+        };
+        let shown = match &event.result {
+            CaptureResult::Analysis(analysis) => Some(analysis.analysis_id),
+            CaptureResult::AnalysisUnread(analysis_id) => Some(*analysis_id),
+            _ => None,
+        };
+        let buttons = match followed.zip(shown) {
+            Some((followed, analysis_id)) => {
+                let (bot_id, telegram_user_id, chat_id) = followed.message;
+                let message = ItemMessage {
+                    bot_id,
+                    telegram_user_id,
+                    chat_id: Some(chat_id),
+                    operation_id: event.operation_id,
+                };
+                self.database
+                    .item_buttons(message, analysis_id, self.clock.now_secs())
+                    .await?
+            }
+            None => None,
+        };
         let payload = if event.status.is_terminal() {
             let intent = self
                 .database
@@ -103,6 +130,8 @@ impl ProjectionConsumer {
                 intent.as_ref(),
                 self.bot_username.as_deref(),
                 self.web_base_url.as_ref(),
+                buttons.as_ref(),
+                is_repeat,
             )
         } else {
             MessagePayload {

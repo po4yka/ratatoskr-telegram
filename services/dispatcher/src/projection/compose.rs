@@ -7,6 +7,7 @@
 //! and a button this build cannot honour would be a lie with markup.
 
 use capture_result::{escape_html, url_button};
+use telegram_persistence::item_actions::ItemButtons;
 use telegram_persistence::outbound_jobs::MessagePayload;
 use url::Url;
 
@@ -15,8 +16,9 @@ use crate::projection::event::{CaptureResult, OperationEvent, OperationStatus};
 /// Compose the terminal payload over the plain rendered body.
 ///
 /// `intent` carries the opaque token and the source address; `username` is the serving bot's.
-/// `web_base_url` is where the web client lives; an analysis has its page there.
-/// Each may be absent, and the payload degrades to text-only rather than failing the render.
+/// `web_base_url` is where the web client lives; an analysis has its page there. `buttons` act on the item
+/// of an analysis. Each may be absent, and the payload degrades to text-only rather than failing the
+/// render. A new analysis of an item, `is_repeat`, asks nobody to send the source again.
 #[must_use]
 pub fn compose_terminal(
     body: String,
@@ -24,14 +26,18 @@ pub fn compose_terminal(
     intent: Option<&telegram_persistence::interaction_tokens::OperationIntentRecord>,
     username: Option<&str>,
     web_base_url: Option<&Url>,
+    buttons: Option<&ItemButtons>,
+    is_repeat: bool,
 ) -> MessagePayload {
     let page = match &event.result {
         CaptureResult::Analysis(analysis) => {
-            let source = intent.and_then(|record| record.payload.source_url.as_deref());
-            return capture_result::compose_summary(analysis, source, web_base_url);
+            let source = intent
+                .and_then(|record| record.payload.source_url.as_deref())
+                .or(analysis.source_url.as_deref());
+            return capture_result::compose_summary(analysis, source, web_base_url, buttons);
         }
         CaptureResult::AnalysisUnread(analysis_id) => {
-            web_base_url.map(|base| capture_result::analysis_button(base, *analysis_id))
+            capture_result::item_keyboard(web_base_url, *analysis_id, buttons)
         }
         _ => None,
     };
@@ -108,7 +114,7 @@ pub fn compose_terminal(
         };
     }
 
-    if event.status == OperationStatus::Failed {
+    if event.status == OperationStatus::Failed && !is_repeat {
         text.push_str("\nResend the link to try again.");
     }
     MessagePayload {
@@ -206,6 +212,8 @@ mod tests {
             Some(&intent),
             Some(USERNAME),
             None,
+            None,
+            false,
         );
         assert!(payload.text.starts_with("<b>Completed</b>"));
         assert!(
@@ -236,6 +244,8 @@ mod tests {
             Some(&intent),
             Some(USERNAME),
             None,
+            None,
+            false,
         );
         assert!(payload.text.contains("Resend the link"), "{}", payload.text);
         assert!(
@@ -253,6 +263,8 @@ mod tests {
             None,
             Some(USERNAME),
             None,
+            None,
+            false,
         );
         assert_eq!(
             without_intent.reply_markup, None,
@@ -266,6 +278,8 @@ mod tests {
             Some(&intent),
             None,
             None,
+            None,
+            false,
         );
         assert_eq!(
             without_username.reply_markup, None,
@@ -285,6 +299,8 @@ mod tests {
             Some(&intent),
             Some(USERNAME),
             None,
+            None,
+            false,
         );
 
         assert!(
@@ -321,6 +337,8 @@ mod tests {
             Some(&intent),
             None,
             None,
+            None,
+            false,
         );
 
         assert!(payload.text.contains("Resend the attachment to try again."));

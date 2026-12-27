@@ -63,7 +63,8 @@ according to the preferences that the recipient set with `/settings`.
   buttons. Except for a ready analysis, it holds no link or button of its own.
 - `analysis_ready` announces an analysis that was deferred when its capture ended. When it names one in
   `analysis_ref`, the message shows that analysis as [Article capture](article-capture.md) describes it,
-  without the "Source" link, read with the session of the recipient.
+  without the "Source" link, read with the session of the recipient. It has the buttons of the
+  [library actions](library-actions.md) when the event names the operation.
 - `analysis_ready` without `analysis_ref` shows its title and its detail, without a read and without a
   button. So Channel Digests announces a scheduled digest: the detail holds the address of its page as
   text, which Telegram makes a link.
